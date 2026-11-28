@@ -6,8 +6,13 @@ import type { AppState } from './appState';
  * `AppState`/`Player`/`Match` shape changes, without needing a migration:
  * old saves simply fail the version check and are discarded.
  */
-const STORAGE_VERSION = 2;
-const STORAGE_KEY = 'badminton-matchmaker:v2';
+const STORAGE_VERSION = 3;
+/**
+ * v3 is the redesigned edition. It must never share a key with the classic
+ * edition (`badminton-matchmaker:v2`): both are served from the same origin
+ * while the redesign is on trial, and each deletes saves it can't read.
+ */
+export const STORAGE_KEY = 'badminton-matchmaker:v3';
 
 interface PersistedEnvelope {
   version: typeof STORAGE_VERSION;

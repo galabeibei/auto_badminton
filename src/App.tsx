@@ -9,6 +9,7 @@ import { usePersistedAppState } from './hooks/usePersistedAppState';
 import { ConfirmModal } from './components/ui/ConfirmModal';
 import { ThemeDecorations } from './components/theme/ThemeDecorations';
 import { ThemePicker } from './components/theme/ThemePicker';
+import { BetaBadge, ClassicLink } from './components/ui/Edition';
 import { HomeScreen } from './screens/HomeScreen';
 import { CourtsScreen } from './screens/CourtsScreen';
 import { ModeScreen } from './screens/ModeScreen';
@@ -44,12 +45,14 @@ const AppShell: React.FC = () => {
         <div className="max-w-7xl mx-auto px-4 flex items-center gap-2">
           <div className="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center">🏸</div>
           <h1 className="theme-title text-xl font-bold tracking-wide">羽中遨翔</h1>
+          <BetaBadge />
           {theme.headerBadge && (
             <span className="hidden sm:inline-block ml-1 px-2 py-0.5 rounded-full border border-white/40 text-xs font-medium tracking-wider">
               {theme.headerBadge}
             </span>
           )}
           <ThemePicker />
+          <ClassicLink />
         </div>
       </header>
 

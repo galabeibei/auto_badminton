@@ -14,32 +14,94 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+# Two editions share the site while the redesigned matchmaker is on trial
+# (see docs/REDESIGN.md, "Rollout"):
+#
+#   phase 1 (now)   site root = classic branch   /beta/    = main (new edition)
+#   phase 2         site root = main             /classic/ = classic branch
+#                   (set ROOT_EDITION: main and SUB_PATH: classic below;
+#                    /beta/ then redirects to the root)
+#   phase 3         drop the classic checkout/build and redirect /classic/
+#
+# Only pushes to main redeploy. After changing the classic branch, run this
+# workflow by hand: Actions -> Deploy to GitHub Pages -> Run workflow.
+env:
+  ROOT_EDITION: classic
+  SUB_PATH: beta
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout main (new edition)
         uses: actions/checkout@v4
+        with:
+          path: main
+
+      - name: Checkout classic edition
+        uses: actions/checkout@v4
+        with:
+          ref: classic
+          path: classic
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
+          cache-dependency-path: |
+            main/package-lock.json
+            classic/package-lock.json
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Decide where each edition is published
+        run: |
+          if [ "$ROOT_EDITION" = classic ]; then
+            {
+              echo "CLASSIC_DIR=site"
+              echo "MAIN_DIR=site/$SUB_PATH"
+              echo "CLASSIC_SWITCH_URL=./$SUB_PATH/"
+              echo "MAIN_SWITCH_URL=../"
+              echo "MAIN_BETA=true"
+            } >> "$GITHUB_ENV"
+          else
+            {
+              echo "MAIN_DIR=site"
+              echo "CLASSIC_DIR=site/$SUB_PATH"
+              echo "MAIN_SWITCH_URL=./$SUB_PATH/"
+              echo "CLASSIC_SWITCH_URL=../"
+              echo "MAIN_BETA="
+            } >> "$GITHUB_ENV"
+          fi
 
-      - name: Run tests
-        run: npm test
+      - name: Build new edition (main)
+        working-directory: main
+        run: |
+          npm ci
+          npm test
+          VITE_SWITCH_URL="$MAIN_SWITCH_URL" VITE_BETA="$MAIN_BETA" npm run build
 
-      - name: Build
-        run: npm run build
+      - name: Build classic edition
+        working-directory: classic
+        run: |
+          npm ci
+          npm test
+          VITE_SWITCH_URL="$CLASSIC_SWITCH_URL" npm run build
+
+      - name: Assemble site
+        run: |
+          mkdir -p "$MAIN_DIR" "$CLASSIC_DIR"
+          cp -r main/dist/. "$MAIN_DIR"/
+          cp -r classic/dist/. "$CLASSIC_DIR"/
+          if [ "$ROOT_EDITION" = main ] && [ "$SUB_PATH" != beta ]; then
+            # Old /beta/ bookmarks land on the new edition, now at the root.
+            mkdir -p site/beta
+            printf '%s\n' '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=../"><title>羽中遨翔</title><a href="../">羽中遨翔</a>' > site/beta/index.html
+          fi
 
       - name: Upload build artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: site
 
   deploy:
     needs: build
