@@ -9,6 +9,7 @@ import { usePersistedAppState } from './hooks/usePersistedAppState';
 import { ConfirmModal } from './components/ui/ConfirmModal';
 import { ThemeDecorations } from './components/theme/ThemeDecorations';
 import { ThemePicker } from './components/theme/ThemePicker';
+import { VersionSwitchLink } from './components/ui/VersionSwitchLink';
 import { HomeScreen } from './screens/HomeScreen';
 import { CourtsScreen } from './screens/CourtsScreen';
 import { ModeScreen } from './screens/ModeScreen';
@@ -50,6 +51,7 @@ const AppShell: React.FC = () => {
             </span>
           )}
           <ThemePicker />
+          <VersionSwitchLink />
         </div>
       </header>
 
