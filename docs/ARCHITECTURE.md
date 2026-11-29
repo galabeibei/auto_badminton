@@ -3,6 +3,10 @@
 > 對應 [SPEC.md](./SPEC.md) 的行為基準，本文件說明重寫版本 `badminton_match/` 的程式碼結構、分層原則、
 > 以及與原始版本相比的具體改進點與理由。目標：**maintainable（好維護）、readable（好讀）、testable（好測試）**，
 > 並且是一個可以直接發布到 GitHub Pages、給一般使用者用瀏覽器開啟即可用的純前端網頁。
+>
+> **新版（`main`）**：輔助／自動兩套排點引擎已換成單一引擎（場地空出時才組隊 + 公平帳本），設計見 [REDESIGN.md](./REDESIGN.md)。
+> 第 2 節的檔案結構與 2.1、2.3、2.4、第 4、5 節已更新為新版；舊版的架構保留在 `classic` 分支的同名文件。
+> 第 7 節是第一次重寫時的驗證紀錄，保留作為歷史。
 
 ---
 
@@ -31,40 +35,38 @@ src/
 │   ├── types.ts                #   Player / Team / Match / enums（同 SPEC 第 3 節）
 │   ├── constants.ts            #   K_FACTOR、各項權重常數集中管理（原本散落在 mmr.ts 頂端）
 │   ├── elo.ts                  #   calculateNewMMR
-│   ├── playerPool.ts           #   getAvailablePlayersSorted 及排序 comparator 工具
+│   ├── ledger.ts               #   公平帳本：應得場次的累積／退回、欠場、剛下場判斷
+│   ├── groupPicker.ts          #   場地空出時挑人：候選人排序、成本計算、多面場一起排（beam search）
+│   ├── lobbyPlan.ts            #   大廳要顯示的內容：每面空場的下一組、預告與預估時間、候位狀態
+│   ├── pairHistory.ts          #   誰跟誰見過面（越久以前越不算）、每人打過的相近／平衡場數
+│   ├── partners.ts             #   固定搭檔的設定與解除（雙向、一對一）
 │   ├── matchResult.ts          #   applyMatchResult / processNoScoreMatch
 │   ├── matchValidation.ts      #   isValidSwap / checkPlayerConflict
-│   ├── pairing.ts              #   createOptimizedMatch（4人分兩隊）+ getInteractionCost
-│   ├── modeResolver.ts         #   「混合模式」該解析成相近/平衡的統一邏輯（D1 決策）
-│   ├── assistEngine.ts         #   suggestNextMatch（輔助模式單場建議）
-│   ├── autoEngine.ts           #   generateSessionMatches + Auto 的候位排序/佇列規劃
-│   ├── sessionGrouping.ts      #   session 分組的重新洗牌（拆散重複組合，但保住模式本身的形狀）
-│   ├── tiebreak.ts             #   同分同等待時的公平排序（不用積分決勝負，並隨 session 輪轉）
-│   ├── autoAdjust.ts           #   自動微調換人邏輯
+│   ├── pairing.ts              #   createManualMatch、lockSuggestion（建議變成鎖定的分組）
+│   ├── tiebreak.ts             #   同分同等待時的公平排序（不用積分決勝負，每場重洗）
 │   ├── waitTime.ts             #   上場時的等待時間累計，以及「重排」退回時把那段等待還回去
-│   ├── recommendedMatch.ts     #   Auto 模式「推薦上場」的判斷邏輯
-│   ├── queueValidation.ts      #   Assist / Auto 兩套不同的佇列健檢規則（見 SPEC 5.7 / 5.9）
+│   ├── queueValidation.ts      #   有人休息或被移除時，丟掉含有他的鎖定分組
 │   ├── playerImport.ts         #   parsePlayerCSV / convertGoogleSheetUrlToCsv / generateTestPlayers
 │   ├── playerFactory.ts        #   createPlayer（新選手物件的單一組裝入口）
 │   ├── mmrInput.ts             #   使用者手打積分的解析與範圍檢查（新增選手與名單內修改共用）
-│   ├── regroup.ts              #   dropSystemMatches：丟掉舊積分算出來的系統建議，讓引擎重排
 │   ├── announcement.ts         #   組出語音報名要唸的文字段落（實際發聲交給 lib/speech.ts）
-│   ├── matchSwap.ts            #   佇列內兩位選手互換位置的不可變運算（含跨 session 限制）
-│   ├── combinations.ts / id.ts #   小工具：C(n,3) 組合列舉、generateUUID
+│   ├── matchSwap.ts            #   兩位選手互換位置、或換成名單上任何人的不可變運算
+│   ├── id.ts                   #   generateUUID
 │   └── testHelpers.ts          #   測試用的 makeTestPlayer / makeTestMatch 建構器
 │
 ├── state/                      # 應用狀態機（reducer 為純函式，可脫離 React 測試）
 │   ├── appState.ts              #   AppState 型別、初始狀態、Stage 常數
 │   ├── appReducer.ts            #   單一 reducer，所有 action 集中處理
 │   ├── actions.ts               #   AppAction 聯合型別定義
-│   ├── persistence.ts           #   localStorage 讀寫（D2 決策）
-│   └── AppStateProvider.tsx     #   React Context Provider，把 reducer 掛進 React tree
+│   ├── persistence.ts           #   localStorage 讀寫（D2 決策；新版用 v3，絕不碰舊版的 v2）
+│   ├── undoHistory.ts           #   大廳「復原」：保存每個大廳動作之前的狀態
+│   ├── classicImport.ts         #   讀取舊版存檔、轉成新版狀態（只讀不寫）
+│   └── AppStateProvider.tsx     #   React Context Provider，把 reducer（含復原紀錄）掛進 React tree
 │
 ├── hooks/                       # 連接 domain 純函式與 React 生命週期的橋樑
 │   ├── useAppState.ts            #   讀取/dispatch context 的小 hook
-│   ├── useRunLobbyActions.ts     #   Assist/Auto 共用的比賽大廳操作（上場、結算、手動分組、交換）
-│   ├── useAssistQueueEngine.ts   #   Assist 模式：維持佇列 + 換一組
-│   ├── useAutoQueueEngine.ts     #   Auto 模式：維持佇列 + 推薦上場 + 自動微調
+│   ├── useRunLobbyActions.ts     #   比賽大廳操作（上場、結算、重排、手動分組、鎖定、交換、修改、復原）
+│   ├── useLobbyPlan.ts           #   即時算出大廳的計畫，每 30 秒更新時間；處理「換一組」與畫面穩定
 │   ├── useMatchAnnouncer.ts      #   語音報名開關與播放（底層呼叫 lib/speech.ts）
 │   ├── usePersistedAppState.ts   #   進站時偵測 localStorage 舊存檔、詢問是否回復、debounce 自動存檔
 │   ├── useTheme.ts               #   讀取目前主題 / 切換主題
@@ -80,40 +82,42 @@ src/
 ├── lib/                         # 與畫面顯示相關但不屬於排點邏輯的小工具
 │   ├── speech.ts                 #   瀏覽器 SpeechSynthesis 包裝（原 utils/tts.ts）
 │   ├── formatTime.ts             #   時長格式化（X分Y秒）
+│   ├── rosterCopy.tsx            #   「複製名單」（姓名, 性別, 積分），名單頁與結算頁共用
 │   └── formatRelationStats.ts    #   同隊/對戰次數的顯示字串格式化
 │
 ├── components/
-│   ├── ui/                      # 通用、無業務邏輯的原子元件（Button/Input/Modal/ConfirmModal/ScrollPicker...）
+│   ├── ui/                      # 通用、無業務邏輯的原子元件（Button/Input/Modal/ConfirmModal/ScrollPicker...、新舊版切換連結 Edition）
 │   ├── player/                  # PlayerIcon、PlayerSelectModal、PlayerMmrInput（名單內可改積分的欄位）
-│   ├── match/                   # MatchCard（比賽卡片，Assist/Auto 共用）、CourtCard、CourtGrid、WaitingList
+│   ├── match/                   # MatchCard（分組卡片）、CourtCard、CourtGrid、WaitingList（候位：已打場數、剛下場、等搭檔、預估時間）
 │   ├── stats/                   # PlayerStatsTable、MatchHistoryList（Run 頁 Modal 與結算頁共用）
 │   ├── theme/                   # ThemePicker（Header 的主題選擇按鈕 + 主題圖庫）、ThemeDecorations（頁面邊緣裝飾）
-│   └── modals/                  # ResultModal、HistoryModal、StatsModal、NoScoreConfirmModal、FinishConfirmModal、RegroupConfirmModal
+│   └── modals/                  # ResultModal、HistoryModal、StatsModal、NoScoreConfirmModal、FinishConfirmModal、PlayerActionSheet
 │
 ├── screens/                     # 對應 SPEC 第 2 節的 7 個 stage（原 stages/*.tsx，改名反映其為「畫面」而非「舞台」）
 │   ├── HomeScreen.tsx
 │   ├── CourtsScreen.tsx
 │   ├── ModeScreen.tsx
-│   ├── StrategyScreen.tsx
+│   ├── SettingsScreen.tsx       #   Step 2-2：休息與換組（休息優先／折衷／換組優先）
 │   ├── PlayerListScreen.tsx
 │   ├── RunScreen/
-│   │   ├── RunScreen.tsx         #   共用外殼：場地格、手動佇列、Modal 群、Header
-│   │   ├── AssistQueuePanel.tsx  #   Assist 特有：單一建議卡 + 換一組 + 候位清單
-│   │   └── AutoQueuePanel.tsx    #   Auto 特有：Session 分組、推薦徽章、自動微調提示
+│   │   ├── RunScreen.tsx         #   比賽大廳：Header（含復原）、場地格、Modal 群、選取／交換／修改
+│   │   └── GroupPanels.tsx       #   「下一組上場」與「預排上場順序」兩個區塊
 │   └── StatsScreen.tsx
+│
+├── sim/                         # 模擬一整晚（真正的 reducer + 引擎），測試用來鎖住公平與品質指標
 │
 ├── App.tsx                      # 依 state.stage 渲染對應 screen（原本的邏輯，但改吃 reducer state）
 └── main.tsx                     # entry point
 ```
 
-### 2.1 為什麼要把 RunAssist / RunAuto 拆成「共用外殼 + 策略面板」
+### 2.1 一套引擎：場地空出時才組隊
 
-SPEC 第 6 節列出兩者共用的 8 大類功能（場地格、上場操作、統計、歷史、TTS、音效開關、調整名單、結算），
-只有系統建議區塊的呈現方式與排程來源不同。拆法：
+舊版把比賽大廳拆成「共用外殼 + 輔助／自動兩個策略面板與引擎」。新版只有一套引擎（[REDESIGN.md](./REDESIGN.md) 第 4 節）：
 
-- `RunScreen.tsx` 負責：場地格 CourtGrid、手動佇列區、所有 Modal、`handleGoToCourt`/`handleMatchOver`/`confirmNoScore`/`handlePlayerClick` 等**共用 handler**（這些全部呼叫 domain 層純函式，元件本身只做 dispatch）。
-- 透過 `strategy: SystemStrategy` 決定要掛載 `useAssistQueueEngine` 還是 `useAutoQueueEngine`（這兩個 hook 只負責「佇列該長什麼樣子」，回傳 `{ systemQueue, extraUI? }` 給 `RunScreen` 使用），以及要 render `<AssistQueuePanel/>` 還是 `<AutoQueuePanel/>` 來顯示系統建議區。
-- 效果：**原本兩份約 700~900 行、70% 重複的檔案，變成一份共用外殼（約 250 行）+ 兩個小策略面板（各約 100~150 行）+ 兩個小 hook（各約 80 行）**。新增第三種策略（例如未來想要「純手動模式」）只需要新增一個 hook + 一個 panel，不用複製整份檔案。
+- 系統建議**不存進 state**。`useLobbyPlan` 每次 state 變動（以及每 30 秒）呼叫 `domain/lobbyPlan.ts` 的 `planLobby`，
+  從目前場邊的人算出「每面空場的下一組」與預告；state 裡的 `queue` 只放管理員鎖定的分組。
+- 動到建議的操作（上場、修改、交換、鎖定）都直接拿建議的比賽物件：上場就直接送上場地，修改或交換就先變成鎖定的分組。
+- 公平帳本（`Player.fairShare`）在上場的那一刻由 `accrueFairShare` 算好再 dispatch，reducer 仍然只搬移已算好的資料。
 
 ### 2.2 為什麼用 `useReducer` 取代 App.tsx 內一堆 `useState`
 
@@ -124,23 +128,15 @@ SPEC 第 6 節列出兩者共用的 8 大類功能（場地格、上場操作、
 3. 集中在一處做「不可變更新」，避免 SPEC 8-4 提到的直接 mutate 問題（例如交換球員，改成 reducer 內用展開運算子建立全新的 match/queue 陣列）。
 4. `fullReset()` 這類「回到初始狀態」的操作，變成單純 `dispatch({type:'GAME_RESET'})` 回傳 `initialState`，不用擔心漏 reset 到某個獨立的 `useState`。
 
-### 2.3 決策 D1：混合模式判斷邏輯統一
+### 2.3 混合模式改為每人輪流（取代 D1）
 
-`domain/modeResolver.ts` 匯出單一函式：
-
-```ts
-export function resolveMatchMode(
-  mode: MatchMode,
-  recentMatches: Match[] // 呼叫端自行組合 history + activeMatches + 目前 systemQueue（Auto 需要看佇列裡已規劃的場次，才不會整批都排同一種模式）
-): MatchMode.SIMILAR | MatchMode.BALANCED
-```
-
-邏輯（取代原本 Assist 用歷史比較、Auto 用 `sessionId%2` 的兩套邏輯）：統計 `recentMatches` 中兩種模式的場數，較少者優先；平手時預設 SIMILAR。`assistEngine`（每次建議 1 場）與 `autoEngine`（每次規劃一個 session 前）都呼叫這同一個函式，只是餵進去的 `recentMatches` 組成不同（Auto 在規劃第二個 session 時，要把「第一個 session 剛規劃出來、還沒送上場」的比賽也算進去，才能維持兩種模式數量接近）。
+舊版的 D1 是「統計全場相近／平衡的場數，較少者優先」。新版改成看**每個人自己**打過幾場相近、幾場平衡（`pairHistory.ts` 的 `countModeExperience`），
+在挑人的成本裡加上「這個人已經多打的那種模式」的成本，每一組再選成本較低的模式。效果是每個人兩種都打得到，而不只是全場總數平均。
 
 ### 2.4 決策 D2：localStorage 持久化
 
 `state/persistence.ts`：
-- `saveState(state: AppState): void`：`JSON.stringify` 後寫入 `localStorage['badminton-matchmaker:v1']`，用 debounce（如 300ms）避免每次微小 state 變動都寫硬碟。
+- `saveState(state: AppState): void`：`JSON.stringify` 後寫入 `localStorage['badminton-matchmaker:v3']`（新版；舊版是 `v2`，兩個版本在同一網域並存時絕不能共用），用 debounce（如 300ms）避免每次微小 state 變動都寫硬碟。
 - `loadState(): AppState | null`：讀取並 `JSON.parse`，若格式版本不符（未來欄位變動）或解析失敗，回傳 `null` 並清除壞掉的存檔，不讓整站掛掉。
 - `clearState(): void`：在 `GAME_RESET`（Stats 頁按「完成」）時呼叫。
 
@@ -184,6 +180,7 @@ Header 右側的「主題」按鈕可切換 11 種主題（經典預設在最前
 src/domain/**/*.test.ts     # 每個 domain 檔案對應一份測試，覆蓋 SPEC 第 10 節列出的情境 + D1/D2 新行為
 src/state/appReducer.test.ts# 針對每個 action 測試狀態轉換（新增/刪除選手、開始/結束比賽、佇列變化…）
 src/state/persistence.test.ts # localStorage 存/讀/版本不符時的降級行為（用 jsdom 內建 localStorage mock）
+src/sim/lobbySimulation.test.ts # 模擬多個晚上，鎖住場次差、等待、兩隊實力、連續上場、固定搭檔等指標（REDESIGN 第 7 節）
 src/screens/**/*.test.tsx   # 用 Testing Library 針對關鍵互動流程做「黑箱」測試：
                              #   - PlayerListScreen：新增/匯入/切換休息、CSV 錯誤訊息顯示
                              #   - RunScreen：把系統建議送上場、比賽結束跳結果視窗、交換球員成功/失敗
@@ -196,7 +193,7 @@ src/screens/**/*.test.tsx   # 用 Testing Library 針對關鍵互動流程做「
 ## 5. 部署（GitHub Pages）
 
 - `vite.config.ts` 保留 `base: './'`（相對路徑），讓專案不論放在 `username.github.io/repo-name/` 哪個路徑下都能正確載入資源。
-- `.github/workflows/deploy.yml`：push 到 `main` → `npm ci` → `npm test` → `npm run build` → 用 `actions/upload-pages-artifact` + `actions/deploy-pages` 部署 `dist/`。
+- `.github/workflows/deploy.yml`：push 到 `main` → 同時 checkout `main`（新版）與 `classic`（舊版）→ 各自 `npm ci` → `npm test` → `npm run build` → 組成一個網站（試用期：舊版在根目錄、新版在 `/beta/`）→ 用 `actions/upload-pages-artifact` + `actions/deploy-pages` 部署。切換階段的方式見 [REDESIGN.md](./REDESIGN.md) 第 8 節。
 - `README.md` 會包含：本機開發、執行測試、建置、以及「如何在自己的 GitHub repo 開啟 Pages 部署」的操作說明，讓一般使用者/其他社群貢獻者可以直接 fork 後上線自己的版本。
 
 ---
@@ -244,3 +241,5 @@ src/screens/**/*.test.tsx   # 用 Testing Library 針對關鍵互動流程做「
    已將所有非目標選手的 `lastMatchEndTime` 一併設為明顯較大的值，消除排序歧義。
 
 以上四類問題如今都已修正並有對應測試覆蓋；讀者若在自己的環境重新執行 `npm test` / `npm run build`，預期會得到與上述一致的全綠結果。
+
+> 新版附註：第 2 點的 `useStrictModeInvokeGuard` 與第 3 點的 `simulation.test.ts` 屬於舊版引擎，新版已移除——新引擎不在 effect 裡 dispatch 新比賽（建議是即時算出來的），不會有重複產生的問題；公平性模擬改由 `src/sim/` 負責。
