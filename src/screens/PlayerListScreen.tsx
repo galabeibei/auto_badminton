@@ -335,7 +335,7 @@ export const PlayerListScreen: React.FC = () => {
         {players.length === 0 ? (
           <div className="p-8 text-center text-slate-400">{copy.players.empty}</div>
         ) : (
-          <table className="w-full text-left text-sm">
+          <table className="w-full min-w-[640px] text-left text-sm">
             <thead className="bg-slate-100 text-slate-600 font-medium border-b">
               <tr>
                 <th className="p-3 w-1/4">名稱</th>
