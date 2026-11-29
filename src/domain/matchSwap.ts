@@ -10,7 +10,7 @@ export interface QueueSlot {
 
 export type SwapOutcome =
   | { ok: true; queue: Match[] }
-  | { ok: false; reason: 'NOT_FOUND' | 'CROSS_SESSION' | 'DUPLICATE' };
+  | { ok: false; reason: 'NOT_FOUND' | 'DUPLICATE' };
 
 export type ReplaceOutcome =
   | { ok: true; queue: Match[] }
@@ -29,24 +29,14 @@ const withPlayerAt = (match: Match, slot: QueueSlot, player: Player): Match => (
 /**
  * Swaps the players sitting at `source` and `target` (each a team/index slot
  * within a queued match), returning the new queue on success. Refuses a swap
- * that would duplicate a player within either match, and - when
- * `allowCrossSession` is false (Auto mode only) - refuses swapping across two
- * different sessions, to keep each session's internal rotation fair.
+ * that would duplicate a player within either match.
  */
-export const swapPlayersInQueue = (
-  queue: Match[],
-  source: QueueSlot,
-  target: QueueSlot,
-  options: { allowCrossSession: boolean } = { allowCrossSession: true },
-): SwapOutcome => {
+export const swapPlayersInQueue = (queue: Match[], source: QueueSlot, target: QueueSlot): SwapOutcome => {
   const sourceMatch = queue.find((m) => m.id === source.matchId);
   const targetMatch = queue.find((m) => m.id === target.matchId);
   if (!sourceMatch || !targetMatch) return { ok: false, reason: 'NOT_FOUND' };
 
   const sameMatch = sourceMatch.id === targetMatch.id;
-  if (!options.allowCrossSession && !sameMatch && sourceMatch.sessionId !== targetMatch.sessionId) {
-    return { ok: false, reason: 'CROSS_SESSION' };
-  }
 
   const sourcePlayer = getPlayerAt(sourceMatch, source);
   const targetPlayer = getPlayerAt(targetMatch, target);

@@ -377,7 +377,7 @@ export const PlayerListScreen: React.FC = () => {
       <div className="flex justify-between">
         <Button
           variant="secondary"
-          onClick={() => dispatch({ type: 'STAGE_CHANGED', stage: Stage.STRATEGY })}
+          onClick={() => dispatch({ type: 'STAGE_CHANGED', stage: Stage.SETTINGS })}
           disabled={hasGameStarted}
           title={hasGameStarted ? '比賽進行中，若需更改設定請先結束比賽' : undefined}
         >

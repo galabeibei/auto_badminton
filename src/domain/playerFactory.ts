@@ -30,4 +30,5 @@ export const createPlayer = ({ name, gender = Gender.MALE, mmr = 1200 }: NewPlay
   partners: {},
   opponents: {},
   isActive: true,
+  fairShare: 0,
 });

@@ -11,9 +11,9 @@ interface Props {
   players: Player[];
   /** Players currently on a court. */
   activePlayerIds: Set<string>;
-  /** Players already sitting in the manual queue. */
+  /** Players already in a locked group - they can't be put in a second one. */
   manualQueuedIds: Set<string>;
-  /** Players already sitting in a system suggestion. */
+  /** Players in one of the lobby's current suggestions. */
   systemQueuedIds: Set<string>;
   onConfirm: (selectedIds: string[]) => void;
 }
@@ -40,6 +40,8 @@ export const PlayerSelectModal: React.FC<Props> = ({
   if (!isOpen) return null;
 
   const toggleSelection = (id: string) => {
+    // One player, one place: someone already in a locked group stays there.
+    if (manualQueuedIds.has(id)) return;
     if (selectedIds.includes(id)) {
       setSelectedIds(selectedIds.filter((pid) => pid !== id));
     } else if (selectedIds.length < 4) {
@@ -96,7 +98,7 @@ export const PlayerSelectModal: React.FC<Props> = ({
         <div className="p-4 border-b flex justify-between items-center bg-slate-50 rounded-t-2xl">
           <div>
             <h3 className="font-bold text-lg text-slate-800">手動建立分組</h3>
-            <p className="text-xs text-slate-500">可強制選擇任何上場或排程中的選手</p>
+            <p className="text-xs text-slate-500">場上的選手也可以選，這組會等他們下場；已在其他預備分組的選手不能重複選</p>
           </div>
           <button onClick={handleClose} className="text-slate-400 hover:text-slate-600" aria-label="關閉">
             <X size={24} />
@@ -113,14 +115,18 @@ export const PlayerSelectModal: React.FC<Props> = ({
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
             {sortedActivePlayers.map((p) => {
               const isSelected = selectedIds.includes(p.id);
+              const isTaken = manualQueuedIds.has(p.id);
               const status = getStatus(p.id);
               return (
                 <div
                   key={p.id}
                   onClick={() => toggleSelection(p.id)}
-                  className={`relative flex items-center gap-2 p-2 rounded-lg border transition-all select-none cursor-pointer hover:shadow-md ${
-                    isSelected ? 'ring-2 ring-blue-500 bg-blue-50 border-blue-500' : 'border-slate-200'
-                  } ${status ? status.bgClassName : 'bg-white'}`}
+                  aria-disabled={isTaken}
+                  className={`relative flex items-center gap-2 p-2 rounded-lg border transition-all select-none ${
+                    isTaken ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:shadow-md'
+                  } ${isSelected ? 'ring-2 ring-blue-500 bg-blue-50 border-blue-500' : 'border-slate-200'} ${
+                    status ? status.bgClassName : 'bg-white'
+                  }`}
                 >
                   <div
                     className={`p-1.5 rounded-full ${

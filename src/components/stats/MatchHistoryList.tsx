@@ -24,7 +24,6 @@ export const MatchHistoryList: React.FC<MatchHistoryListProps> = ({ history }) =
         >
           <div className="flex items-center gap-3">
             <span className="text-xs font-mono text-slate-400 w-8">#{history.length - idx}</span>
-            <div className="text-xs bg-slate-100 text-slate-500 px-2 py-1 rounded">S{match.sessionId + 1}</div>
             <div className="text-[10px] font-bold text-blue-500 whitespace-nowrap px-2 py-0.5 bg-blue-50 rounded-full">
               {match.modeLabel.split(' ')[1] || match.modeLabel}
             </div>

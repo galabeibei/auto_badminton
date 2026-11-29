@@ -1,23 +1,16 @@
-import {
-  addToPlannedOrder,
-  moveInPlannedOrder,
-  prunePlannedOrder,
-  refreshMatchPlayers,
-  removeFromPlannedOrder,
-} from '../domain';
+import { pruneInactiveOrRemovedPlayers, refreshMatchPlayers, releasePartnerOf, setFixedPartner } from '../domain';
 import { initialAppState, Stage } from './appState';
 import type { AppState } from './appState';
 import type { AppAction } from './actions';
 
 /**
  * The entire app's state machine as one pure function. Every field that must
- * change together (queue/activeMatches/history/players/sessionCounter) is
- * updated atomically by a single action, so there's no window where two
- * `useState` calls could get out of sync.
+ * change together (queue/activeMatches/history/players/matchCounter) is
+ * updated atomically by a single action.
  *
- * Heavy lifting (MMR math, matchmaking search, wait-time accumulation) is
- * done by `src/domain` *before* an action is dispatched - this reducer only
- * ever rearranges already-computed data between lists.
+ * Heavy lifting (MMR math, picking groups, wait time, fair share) is done by
+ * `src/domain` *before* an action is dispatched - this reducer only ever
+ * rearranges already-computed data between lists.
  */
 export const appReducer = (state: AppState, action: AppAction): AppState => {
   switch (action.type) {
@@ -30,16 +23,11 @@ export const appReducer = (state: AppState, action: AppAction): AppState => {
     case 'MODE_CHANGED':
       return { ...state, mode: action.mode };
 
-    case 'STRATEGY_CHANGED':
-      return { ...state, strategy: action.strategy };
+    case 'REST_PREFERENCE_CHANGED':
+      return { ...state, restPreference: action.preference };
 
     case 'GAME_STARTED':
-      return {
-        ...state,
-        hasGameStarted: true,
-        sessionStartTime: action.now,
-        stage: Stage.RUN,
-      };
+      return { ...state, hasGameStarted: true, sessionStartTime: action.now, stage: Stage.RUN };
 
     case 'GAME_FINISHED':
       return { ...state, stage: Stage.STATS };
@@ -53,16 +41,19 @@ export const appReducer = (state: AppState, action: AppAction): AppState => {
     case 'PLAYERS_ADDED':
       return { ...state, players: [...state.players, ...action.players] };
 
-    case 'PLAYER_REMOVED':
-      return { ...state, players: state.players.filter((p) => p.id !== action.playerId) };
+    case 'PLAYER_REMOVED': {
+      const players = releasePartnerOf(
+        state.players.filter((p) => p.id !== action.playerId),
+        action.playerId,
+      );
+      // A locked group missing one of its four could never take a court.
+      return { ...state, players, queue: pruneInactiveOrRemovedPlayers(state.queue, players) };
+    }
 
-    case 'PLAYER_ACTIVE_TOGGLED':
-      return {
-        ...state,
-        players: state.players.map((p) =>
-          p.id === action.playerId ? { ...p, isActive: !p.isActive } : p,
-        ),
-      };
+    case 'PLAYER_ACTIVE_TOGGLED': {
+      const players = state.players.map((p) => (p.id === action.playerId ? { ...p, isActive: !p.isActive } : p));
+      return { ...state, players, queue: pruneInactiveOrRemovedPlayers(state.queue, players) };
+    }
 
     case 'PLAYER_MMR_CHANGED': {
       const target = state.players.find((p) => p.id === action.playerId);
@@ -85,52 +76,42 @@ export const appReducer = (state: AppState, action: AppAction): AppState => {
         // them or they would keep displaying the pre-correction rating.
         queue: state.queue.map((m) => refreshMatchPlayers(m, players)),
         activeMatches: state.activeMatches.map((m) => refreshMatchPlayers(m, players)),
-        // Only worth asking about regrouping once there is a grouping to redo;
-        // before the game starts the first one is built from these ratings anyway.
-        hasPendingMmrEdits: state.hasPendingMmrEdits || state.hasGameStarted,
       };
     }
 
-    case 'REGROUP_APPLIED':
+    case 'PARTNER_SET': {
+      const players = setFixedPartner(state.players, action.playerId, action.partnerId);
       return {
         ...state,
-        queue: action.queue,
-        plannedOrder: prunePlannedOrder(state.plannedOrder, action.queue),
-        hasPendingMmrEdits: false,
+        players,
+        queue: state.queue.map((m) => refreshMatchPlayers(m, players)),
+        activeMatches: state.activeMatches.map((m) => refreshMatchPlayers(m, players)),
       };
-
-    case 'REGROUP_DISMISSED':
-      return { ...state, hasPendingMmrEdits: false };
+    }
 
     case 'QUEUE_UPDATED':
-      return { ...state, queue: action.queue, plannedOrder: prunePlannedOrder(state.plannedOrder, action.queue) };
+      return { ...state, queue: action.queue };
 
-    case 'SESSION_MATCHES_QUEUED':
-      return {
-        ...state,
-        queue: [...state.queue, ...action.matches],
-        sessionCounter: action.nextSessionCounter,
-      };
-
-    case 'MATCH_STARTED':
+    case 'MATCH_STARTED': {
+      const seq = state.matchCounter + 1;
       return {
         ...state,
         queue: state.queue
           .filter((m) => m.id !== action.match.id)
           .map((m) => refreshMatchPlayers(m, action.updatedPlayers)),
-        plannedOrder: removeFromPlannedOrder(state.plannedOrder, action.match.id),
-        activeMatches: [...state.activeMatches, action.match],
+        activeMatches: [...state.activeMatches, { ...action.match, seq }],
         players: action.updatedPlayers,
+        matchCounter: seq,
       };
+    }
 
     case 'MATCH_FINISHED':
       return {
         ...state,
         activeMatches: state.activeMatches.filter((m) => m.id !== action.finishedMatch.id),
         history: [...state.history, action.finishedMatch],
-        // Other still-queued matches may share a player with the one that just
-        // finished - refresh their embedded copies so stats like MMR don't
-        // show a stale value until that match is itself sent to a court.
+        // Locked groups may share a player with the one that just finished -
+        // refresh their embedded copies so stats like MMR don't go stale.
         queue: state.queue.map((m) => refreshMatchPlayers(m, action.updatedPlayers)),
         players: action.updatedPlayers,
       };
@@ -143,14 +124,9 @@ export const appReducer = (state: AppState, action: AppAction): AppState => {
         players: action.updatedPlayers,
       };
 
-    case 'PLANNED_ORDER_ADDED':
-      return { ...state, plannedOrder: addToPlannedOrder(state.plannedOrder, action.matchId) };
-
-    case 'PLANNED_ORDER_REMOVED':
-      return { ...state, plannedOrder: removeFromPlannedOrder(state.plannedOrder, action.matchId) };
-
-    case 'PLANNED_ORDER_MOVED':
-      return { ...state, plannedOrder: moveInPlannedOrder(state.plannedOrder, action.matchId, action.direction) };
+    case 'UNDO':
+      // Undo needs the previous states, which live in the provider's history.
+      return state;
 
     default:
       return state;

@@ -39,6 +39,16 @@ export interface Player {
   opponents: Record<string, number>;
   /** false = resting; excluded from all matchmaking. */
   isActive: boolean;
+  /**
+   * The games this player is entitled to so far: every match that starts
+   * while they're active adds 4/(active players) of a game. Comparing it with
+   * the games they've actually played says who is owed a match next
+   * (see `ledger.ts`). Resting or arriving late accrues nothing, so neither
+   * is "paid back" later.
+   */
+  fairShare: number;
+  /** 固定搭檔: always teamed with this player whenever both are courtside. Mutual. */
+  partnerId?: string;
 }
 
 export enum MatchMode {
@@ -47,11 +57,19 @@ export enum MatchMode {
   MIXED = 'C',
 }
 
-export enum SystemStrategy {
-  /** Suggests one match at a time, filling gaps as they appear. */
-  ASSIST = 'ASSIST',
-  /** Generates matches in session batches ahead of time. */
-  AUTO = 'AUTO',
+/**
+ * How hard to protect a player from going straight back on court, versus
+ * mixing people up. The two genuinely conflict when the roster is exactly
+ * (courts + 1) x 4: the only rested players are the four who just played
+ * together.
+ */
+export enum RestPreference {
+  /** Nobody plays twice in a row if it can be helped, even if the same four keep meeting. */
+  REST = 'REST',
+  /** Default: rest first, but break up a group once it has met too often. */
+  BALANCED = 'BALANCED',
+  /** Mix people up, even if someone sometimes plays twice in a row. */
+  MIX = 'MIX',
 }
 
 export enum MatchStatus {
@@ -73,14 +91,29 @@ export interface Match {
   courtId?: number;
   /** Human readable label for the mode actually used (Mixed is always resolved before this is set). */
   modeLabel: string;
-  /** The concrete mode this match was generated under (never MIXED). */
+  /** The concrete mode this match was generated under; MIXED only for manual groups. */
   mode: MatchMode;
-  /** Batch/round number this match belongs to. */
-  sessionId: number;
+  /** Order in which matches took a court tonight (1 = first); 0 while still waiting. */
+  seq: number;
   startTime?: number;
   endTime?: number;
-  /** true = created by a human via manual grouping; false/undefined = system suggestion. */
+  /**
+   * true = a group the admin fixed by hand (手動分組, or a suggestion they edited
+   * or locked); it waits in the queue and goes on before any suggestion.
+   * false/undefined = a system suggestion.
+   */
   isManual?: boolean;
+  /**
+   * The fair share handed out when this match took a court, so it can be taken
+   * back exactly if the match is pulled off court unplayed (重排).
+   */
+  shareAccrual?: ShareAccrual;
+}
+
+export interface ShareAccrual {
+  playerIds: string[];
+  /** Fraction of a game each of `playerIds` was credited: 4 / (active players). */
+  amount: number;
 }
 
 export type MatchOutcome = 'team1' | 'team2' | 'draw';

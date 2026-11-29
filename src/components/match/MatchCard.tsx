@@ -58,14 +58,17 @@ interface MatchCardProps {
   onPlayerClick: (teamId: 'team1' | 'team2', index: number) => void;
   /** Press-and-hold on a player - opens the modify/swap action menu for that slot. */
   onPlayerLongPress: (teamId: 'team1' | 'team2', index: number) => void;
-  onGoToCourt: () => void;
+  /** Omitted for groups that can't take a court yet; `footer` is shown instead. */
+  onGoToCourt?: () => void;
+  /** Shown under the teams, e.g. when the group is expected to get a court. */
+  footer?: React.ReactNode;
 }
 
 /**
- * A single queued match: two teams of PlayerIcons plus a "go to court"
- * action. Shared by manual groupings, Assist's single suggestion, and Auto's
- * session-grouped suggestions - only the accent colour, header content and
- * "recommended" highlight differ between them.
+ * A single group of four: two teams of PlayerIcons plus a "go to court"
+ * action (or, for a group that has to wait, a footer saying when). Shared by
+ * locked groups and the engine's suggestions - only the accent colour, header
+ * content and "recommended" highlight differ between them.
  */
 export const MatchCard: React.FC<MatchCardProps> = ({
   match,
@@ -79,6 +82,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
   onPlayerClick,
   onPlayerLongPress,
   onGoToCourt,
+  footer,
 }) => {
   const copy = useCopy();
   const classes = isRecommended ? RECOMMENDED_CLASSES : ACCENT_CLASSES[accent];
@@ -128,9 +132,13 @@ export const MatchCard: React.FC<MatchCardProps> = ({
         </div>
       </div>
 
-      <Button onClick={onGoToCourt} className={`w-full text-white ${classes.button}`}>
-        {isRecommended ? (recommendedButtonLabel ?? copy.match.goNow) : copy.match.goToCourt}
-      </Button>
+      {footer && <div className="text-xs text-slate-500 text-center">{footer}</div>}
+
+      {onGoToCourt && (
+        <Button onClick={onGoToCourt} className={`w-full text-white ${classes.button}`}>
+          {isRecommended ? (recommendedButtonLabel ?? copy.match.goNow) : copy.match.goToCourt}
+        </Button>
+      )}
     </div>
   );
 };

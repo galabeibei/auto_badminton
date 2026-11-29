@@ -53,16 +53,12 @@ describe('copy', () => {
     }
   });
 
-  it('re-words the regroup prompt in every non-classic theme', () => {
-    const classic = getCopy('default');
-    expect(classic.dialogs.regroupTitle).toBe('有選手積分修改，是否要重新安排分組？');
-
-    for (const id of THEME_IDS.filter((themeId) => themeId !== 'default')) {
-      const { dialogs } = getCopy(id);
-      expect(dialogs.regroupTitle).not.toBe(classic.dialogs.regroupTitle);
-      expect(dialogs.regroupConfirm).not.toBe(classic.dialogs.regroupConfirm);
-      expect(dialogs.regroupCancel).not.toBe(classic.dialogs.regroupCancel);
-    }
+  it('describes the rest-or-mix choice and the courtside status in plain words', () => {
+    const copy = getCopy('default');
+    expect(copy.settings.balancedTitle).toBe('折衷（建議）');
+    expect(copy.waiting.eta(0)).toBe('下一組');
+    expect(copy.waiting.eta(7)).toBe('約 7 分鐘');
+    expect(copy.waiting.games(3)).toBe('已打 3 場');
   });
 
   it('keeps the classic announcement phrasing and themes the others, naming the court', () => {

@@ -1,54 +1,69 @@
+import { RestPreference } from './types';
+
 /**
- * All tunable weights for the matchmaking algorithms, collected in one place.
- * (In the original codebase these were scattered magic numbers at the top of a
- * single 570-line file; keeping them here makes the trade-offs explicit and
- * lets tests reference them by name instead of re-deriving numbers.)
+ * All tunable weights for matchmaking, collected in one place so the
+ * trade-offs are explicit (see docs/REDESIGN.md). Every cost is in the same
+ * currency, so the numbers can be read against each other: being a game
+ * behind on fairness (800) outweighs a repeat partnership (500), and so on.
+ * The simulation tests (`src/sim/`) hold the overall results in place.
  */
 
 /** Elo K-factor: how many points change hands on any single result. */
 export const K_FACTOR = 32;
 
-/** Cost penalty per prior time two candidates were teammates. */
+/** Per prior time (decayed, see `pairHistory.ts`) two players in a group were team-mates. */
 export const WEIGHT_PARTNER_HISTORY = 500;
-/** Cost penalty per prior time two candidates were opponents. */
+/** Per prior time (decayed) two players in a group were opponents. */
 export const WEIGHT_OPPONENT_HISTORY = 100;
-/** Multiplier applied to a candidate group's MMR spread in Similar mode. */
-export const WEIGHT_MMR_SPREAD_SIMILAR = 1;
-/** Multiplier applied to a candidate group's MMR spread in Balanced mode. */
-export const WEIGHT_MMR_SPREAD_BALANCED = 0.25;
-/** Cost penalty per position a candidate sits behind the anchor in the wait queue. */
-export const WEIGHT_WAIT_ORDER = 75;
 
 /**
- * Session re-grouping (see `sessionGrouping.ts`). Measured per *rung of the
- * ladder* rather than per MMR point, so the trade-off behaves the same for a
- * tightly-bunched club roster as for a wide-open one: one rung is the average
- * rating gap between adjacently-ranked players in that session's pool.
- *
- * At 500 a repeat partnership (`WEIGHT_PARTNER_HISTORY`, 500) buys exactly one
- * extra rung of spread in Similar mode, and a repeat match-up (100) a fifth of
- * one - enough to keep mixing the pool up, not enough to put the strongest
- * player in with the weakest.
+ * Per game a picked player is owed less than the most-owed player in the
+ * group. Games are what fairness is measured in, so this outweighs a repeat
+ * partnership; at 400 a club that adds a manual group every few matches drifted
+ * to a 2-3 game spread, at 800 it stays under 2.
  */
-export const WEIGHT_SESSION_SPREAD_SIMILAR = 500;
-/** Cost per rung a Balanced-mode group's total strength deviates from the session average. */
-export const WEIGHT_SESSION_IMBALANCE_BALANCED = 250;
-/** Penalty for re-grouping a pair who already share a queued or in-progress match. */
-export const WEIGHT_PENDING_PAIR = 300;
-/**
- * Hard limit on how much wider a Similar-mode group may get than the plain
- * rating-ordered grouping it started from, in rungs. The cost above is a
- * trade-off; this is the line it may not cross, so no amount of accumulated
- * history can end up matching the strongest player against the weakest.
- */
-export const MAX_EXTRA_SPREAD_RUNGS = 4;
+export const WEIGHT_OWED_GAME = 800;
+/** Per place a picked player stands behind in the priority order (a tie-breaker, mostly). */
+export const WEIGHT_QUEUE_POSITION = 30;
 
-/** How many of the highest-priority waiting players are considered as candidates. */
-export const ASSIST_SEARCH_POOL_SIZE = 12;
-/** Assist mode keeps exactly this many system suggestions queued at once. */
-export const ASSIST_SUGGESTION_LIMIT = 1;
-/** Auto mode keeps this many upcoming sessions queued at once. */
-export const AUTO_SESSION_BUFFER = 2;
+/** Per player sent straight back on without sitting out a single match. */
+export const REST_WEIGHTS: Record<RestPreference, number> = {
+  [RestPreference.REST]: 5000,
+  [RestPreference.BALANCED]: 1000,
+  [RestPreference.MIX]: 300,
+};
+
+/**
+ * Team balance, per unit of predicted win probability away from 50/50.
+ * 1400 makes a small gap cost about 2 per rating point.
+ */
+export const WEIGHT_WIN_PROBABILITY = 1400;
+/** Per rating point between a group's strongest and weakest player, in Similar mode... */
+export const WEIGHT_SPREAD_SIMILAR = 1;
+/** ...and in Balanced mode, which wants strong and weak players mixed. */
+export const WEIGHT_SPREAD_BALANCED = 0.25;
+/**
+ * Mixed mode alternates per player: per game a player has already had more
+ * of this mode than of the other one.
+ */
+export const WEIGHT_MODE_EXPERIENCE = 100;
+
+/** Discount for keeping the group the lobby was already showing as "next", so it doesn't flicker. */
+export const STABILITY_BONUS = 300;
+
+/** How many of the highest-priority courtside players are searched alongside the most-owed one. */
+export const CANDIDATE_POOL_SIZE = 10;
+/** Several courts free at once are filled together: partial plans kept per step... */
+export const BEAM_WIDTH = 6;
+/** ...and alternative groups tried per partial plan. */
+export const BEAM_BRANCH = 6;
+
+/** Assumed match length until a few matches have been played tonight. */
+export const DEFAULT_MATCH_MINUTES = 15;
+/** Anyone courtside longer than this many average matches jumps to the front of the line. */
+export const MAX_WAIT_MATCHES = 2.5;
+/** How many upcoming groups the lobby previews beyond the ones that can start now. */
+export const FORECAST_GROUPS = 2;
 
 /** Lowest / highest rating a human may type into a rating field. */
 export const MMR_MIN = 0;
@@ -57,11 +72,6 @@ export const MMR_MAX = 5000;
 export const MODE_LABELS: Record<'SIMILAR' | 'BALANCED', string> = {
   SIMILAR: 'A. 相近',
   BALANCED: 'B. 平衡',
-};
-
-export const AUTO_MODE_LABELS: Record<'SIMILAR' | 'BALANCED', string> = {
-  SIMILAR: 'A. 相近 (Auto)',
-  BALANCED: 'B. 平衡 (Auto)',
 };
 
 export const MANUAL_MODE_LABEL = 'Manual';

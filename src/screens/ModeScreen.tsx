@@ -78,7 +78,7 @@ export const ModeScreen: React.FC = () => {
         <Button variant="secondary" onClick={() => dispatch({ type: 'STAGE_CHANGED', stage: Stage.COURTS })}>
           {copy.steps.back}
         </Button>
-        <Button size="lg" onClick={() => dispatch({ type: 'STAGE_CHANGED', stage: Stage.STRATEGY })}>
+        <Button size="lg" onClick={() => dispatch({ type: 'STAGE_CHANGED', stage: Stage.SETTINGS })}>
           {copy.mode.next}
         </Button>
       </div>

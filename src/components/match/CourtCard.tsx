@@ -36,7 +36,7 @@ export const CourtCard: React.FC<CourtCardProps> = ({
         <span className="font-bold flex items-center gap-2">
           <Flag size={18} /> {copy.court.name(courtId)}
         </span>
-        {match && <span className="text-xs bg-white/20 px-2 py-0.5 rounded font-mono">S{match.sessionId + 1}</span>}
+        {match && match.seq > 0 && <span className="text-xs bg-white/20 px-2 py-0.5 rounded font-mono">#{match.seq}</span>}
       </div>
 
       <div className="p-4 min-h-[160px] flex flex-col justify-center items-center">

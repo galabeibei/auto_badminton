@@ -18,6 +18,7 @@ export const makeTestPlayer = (overrides: Partial<Player> & { id: string }): Pla
   partners: {},
   opponents: {},
   isActive: true,
+  fairShare: 0,
   ...overrides,
 });
 
@@ -36,7 +37,7 @@ export const makeTestMatch = (
     status: MatchStatus.QUEUED,
     modeLabel: 'A. 相近',
     mode: MatchMode.SIMILAR,
-    sessionId: 0,
+    seq: 0,
     ...rest,
   };
 };

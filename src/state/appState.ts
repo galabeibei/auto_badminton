@@ -1,4 +1,4 @@
-import { MatchMode, SystemStrategy } from '../domain';
+import { MatchMode, RestPreference } from '../domain';
 import type { Match, Player } from '../domain';
 
 /**
@@ -9,7 +9,7 @@ export const Stage = {
   HOME: 0,
   COURTS: 1,
   MODE: 2,
-  STRATEGY: 3,
+  SETTINGS: 3,
   PLAYER_LIST: 4,
   RUN: 5,
   STATS: 6,
@@ -21,46 +21,36 @@ export interface AppState {
   stage: Stage;
   courtCount: number;
   mode: MatchMode;
-  strategy: SystemStrategy;
-  /** Once true, court count/mode/strategy are locked for the rest of this game. */
+  /** How hard the engine protects players from going straight back on (Step 2-2). */
+  restPreference: RestPreference;
+  /** Once true, court count/mode/rest preference are locked for the rest of this game. */
   hasGameStarted: boolean;
   /** Timestamp the Run screen was (re-)entered; the wait-time fallback for players who've never played. */
   sessionStartTime: number;
   players: Player[];
-  /** Matches waiting to be sent to a court (manual + system suggestions, distinguished by `isManual`). */
-  queue: Match[];
   /**
-   * Match ids the user has explicitly pre-arranged as "send these on next, in
-   * this order" - lets them plan several courts ahead while everything is
-   * still busy, instead of re-deciding from scratch each time a court frees.
-   * May contain ids no longer in `queue`; always read through
-   * `domain/plannedOrder.ts`'s helpers, which tolerate that.
+   * Groups the admin has fixed (手動分組, or suggestions they edited/locked),
+   * in the order they should take a court. System suggestions are never
+   * stored: they are worked out afresh from the current state whenever a
+   * court is free (see `domain/lobbyPlan.ts`).
    */
-  plannedOrder: string[];
+  queue: Match[];
   activeMatches: Match[];
   history: Match[];
-  sessionCounter: number;
-  /**
-   * Set when a player rating was hand-corrected on the roster screen mid-game,
-   * so the Run screen can ask whether to re-arrange the grouping (the queued
-   * suggestions were computed from the old ratings). Cleared as soon as the
-   * user answers that question, either way.
-   */
-  hasPendingMmrEdits: boolean;
+  /** How many matches have taken a court tonight; the next one gets `matchCounter + 1` as its `seq`. */
+  matchCounter: number;
 }
 
 export const initialAppState: AppState = {
   stage: Stage.HOME,
   courtCount: 2,
   mode: MatchMode.MIXED,
-  strategy: SystemStrategy.AUTO,
+  restPreference: RestPreference.BALANCED,
   hasGameStarted: false,
   sessionStartTime: 0,
   players: [],
   queue: [],
-  plannedOrder: [],
   activeMatches: [],
   history: [],
-  sessionCounter: 0,
-  hasPendingMmrEdits: false,
+  matchCounter: 0,
 };

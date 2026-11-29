@@ -1,11 +1,11 @@
 import React from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { generateTestPlayers } from '../domain';
+import { gamesOwed, generateTestPlayers, getMatchPlayerIds, getMatchPlayers } from '../domain';
 import { AppStateProvider } from '../state/AppStateProvider';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { useAppState } from './useAppState';
-import { useAutoQueueEngine } from './useAutoQueueEngine';
+import { useLobbyPlan } from './useLobbyPlan';
 import { useRunLobbyActions } from './useRunLobbyActions';
 
 const wrapper = ({ children }: { children: React.ReactNode }) => (
@@ -14,115 +14,153 @@ const wrapper = ({ children }: { children: React.ReactNode }) => (
   </ThemeProvider>
 );
 
-/** A running Auto-mode lobby: 8 players queued ahead, plus one manual grouping. */
-const setUpRunningLobby = () => {
+/** A lobby with 10 players and 2 free courts. */
+const setUpLobby = () => {
   const rendered = renderHook(
     () => {
-      const { state, dispatch } = useAppState();
-      useAutoQueueEngine();
+      const { state, dispatch, undoLabel } = useAppState();
+      const { plan } = useLobbyPlan();
       const lobby = useRunLobbyActions();
-      return { state, dispatch, lobby };
+      return { state, dispatch, undoLabel, plan, lobby };
     },
     { wrapper },
   );
 
   act(() => {
-    rendered.result.current.dispatch({ type: 'PLAYERS_ADDED', players: generateTestPlayers(8, []) });
+    rendered.result.current.dispatch({ type: 'PLAYERS_ADDED', players: generateTestPlayers(10, []) });
   });
   act(() => {
-    rendered.result.current.dispatch({ type: 'GAME_STARTED', now: 1 });
+    rendered.result.current.dispatch({ type: 'GAME_STARTED', now: Date.now() });
   });
-  act(() => {
-    const ids = rendered.result.current.state.players.slice(0, 4).map((p) => p.id);
-    rendered.result.current.lobby.addManualMatch(ids);
-  });
-
   return rendered;
 };
 
-const systemIds = (queue: { id: string; isManual?: boolean }[]) =>
-  queue.filter((m) => !m.isManual).map((m) => m.id);
+describe('useRunLobbyActions', () => {
+  it('suggests a group for each free court, from players who are courtside', () => {
+    const { result } = setUpLobby();
+    const { now } = result.current.plan;
 
-describe('useRunLobbyActions regrouping after a rating correction', () => {
-  it('asks for a regroup once a rating is corrected mid-game', () => {
-    const { result } = setUpRunningLobby();
-
-    expect(result.current.state.hasPendingMmrEdits).toBe(false);
-
-    act(() => {
-      result.current.dispatch({
-        type: 'PLAYER_MMR_CHANGED',
-        playerId: result.current.state.players[0].id,
-        mmr: 2500,
-      });
-    });
-
-    expect(result.current.state.hasPendingMmrEdits).toBe(true);
+    expect(now).toHaveLength(2);
+    const [first, second] = now.map((g) => getMatchPlayerIds([g.match]));
+    expect([...first].some((id) => second.has(id))).toBe(false);
   });
 
-  it('replans every system suggestion on confirm, keeping manual groupings and stopping the prompt', () => {
-    const { result } = setUpRunningLobby();
-    const before = systemIds(result.current.state.queue);
-    expect(before.length).toBeGreaterThan(0);
+  it("sends a suggestion to a court and credits everyone's fair share", () => {
+    const { result } = setUpLobby();
+    const suggestion = result.current.plan.now[0].match;
 
     act(() => {
-      result.current.dispatch({
-        type: 'PLAYER_MMR_CHANGED',
-        playerId: result.current.state.players[0].id,
-        mmr: 2500,
-      });
-    });
-    act(() => {
-      result.current.lobby.applyRegroup();
+      result.current.lobby.goToCourt(suggestion);
     });
 
-    const after = systemIds(result.current.state.queue);
-    // The Auto engine refills straight away, so the queue is just as deep as
-    // before - but every suggestion is a freshly planned one.
-    expect(after).toHaveLength(before.length);
-    expect(after.some((id) => before.includes(id))).toBe(false);
-    expect(result.current.state.queue.filter((m) => m.isManual)).toHaveLength(1);
-    expect(result.current.state.hasPendingMmrEdits).toBe(false);
+    const { state } = result.current;
+    expect(state.activeMatches).toHaveLength(1);
+    expect(state.activeMatches[0]).toMatchObject({ seq: 1, courtId: 1 });
+    expect(state.players.every((p) => Math.abs(p.fairShare - 0.4) < 1e-9)).toBe(true);
+    const onCourt = getMatchPlayerIds(state.activeMatches);
+    const owed = state.players.map((p) => gamesOwed(p, onCourt));
+    expect(owed.filter((o) => o < 0)).toHaveLength(4);
   });
 
-  it('plans the new suggestions from the corrected rating', () => {
-    const { result } = setUpRunningLobby();
-    const weakest = [...result.current.state.players].sort((a, b) => a.mmr - b.mmr)[0];
+  it('gives back the fair share and wait time when a match is pulled off court (重排)', () => {
+    const { result } = setUpLobby();
+    act(() => {
+      result.current.lobby.goToCourt(result.current.plan.now[0].match);
+    });
+    const onCourt = result.current.state.activeMatches[0];
 
     act(() => {
-      result.current.dispatch({ type: 'PLAYER_MMR_CHANGED', playerId: weakest.id, mmr: 5000 });
-    });
-    act(() => {
-      result.current.lobby.applyRegroup();
+      result.current.lobby.returnToQueue(onCourt);
     });
 
-    // Now the strongest player on the roster by a mile, they must show up in
-    // the new suggestions carrying the corrected rating.
-    const queuedCopies = result.current.state.queue
-      .filter((m) => !m.isManual)
-      .flatMap((m) => [...m.team1.players, ...m.team2.players])
-      .filter((p) => p.id === weakest.id);
-
-    expect(queuedCopies.length).toBeGreaterThan(0);
-    expect(queuedCopies.every((p) => p.mmr === 5000)).toBe(true);
+    const { state } = result.current;
+    expect(state.activeMatches).toEqual([]);
+    expect(state.queue[0]).toMatchObject({ isManual: true, seq: 0 });
+    expect(state.players.every((p) => Math.abs(p.fairShare) < 1e-9)).toBe(true);
   });
 
-  it('leaves the existing suggestions alone when the prompt is dismissed', () => {
-    const { result } = setUpRunningLobby();
-    const before = systemIds(result.current.state.queue);
+  it('turns a suggestion into a locked group when one of its players is replaced', () => {
+    const { result } = setUpLobby();
+    const suggestion = result.current.plan.now[0].match;
+    const outsider = result.current.state.players.find((p) => !getMatchPlayerIds([suggestion]).has(p.id))!;
 
     act(() => {
-      result.current.dispatch({
-        type: 'PLAYER_MMR_CHANGED',
-        playerId: result.current.state.players[0].id,
-        mmr: 2500,
-      });
-    });
-    act(() => {
-      result.current.lobby.dismissRegroup();
+      result.current.lobby.replacePlayer({ matchId: suggestion.id, teamId: 'team1', index: 0, match: suggestion }, outsider.id);
     });
 
-    expect(systemIds(result.current.state.queue)).toEqual(before);
-    expect(result.current.state.hasPendingMmrEdits).toBe(false);
+    const { queue } = result.current.state;
+    expect(queue).toHaveLength(1);
+    expect(queue[0].isManual).toBe(true);
+    expect(queue[0].team1.players[0].id).toBe(outsider.id);
+    expect(queue[0].id).not.toBe(suggestion.id);
+  });
+
+  it('swaps players between two suggestions by locking both', () => {
+    const { result } = setUpLobby();
+    const [a, b] = result.current.plan.now.map((g) => g.match);
+
+    act(() => {
+      result.current.lobby.trySwapPlayers(
+        { matchId: a.id, teamId: 'team1', index: 0, match: a },
+        { matchId: b.id, teamId: 'team2', index: 1, match: b },
+      );
+    });
+
+    const { queue } = result.current.state;
+    expect(queue).toHaveLength(2);
+    expect(queue[0].team1.players[0].id).toBe(b.team2.players[1].id);
+    expect(queue[1].team2.players[1].id).toBe(a.team1.players[0].id);
+  });
+
+  it('reorders locked groups', () => {
+    const { result } = setUpLobby();
+    const ids = result.current.state.players.map((p) => p.id);
+    act(() => {
+      result.current.lobby.addManualMatch(ids.slice(0, 4));
+    });
+    act(() => {
+      result.current.lobby.addManualMatch(ids.slice(4, 8));
+    });
+    const [first, second] = result.current.state.queue.map((m) => m.id);
+
+    act(() => {
+      result.current.lobby.moveLocked(second, 'up');
+    });
+
+    expect(result.current.state.queue.map((m) => m.id)).toEqual([second, first]);
+  });
+
+  it('puts a scored match back on court with everyone as they were when undone', () => {
+    const { result } = setUpLobby();
+    act(() => {
+      result.current.lobby.goToCourt(result.current.plan.now[0].match);
+    });
+    const before = result.current.state;
+    const onCourt = before.activeMatches[0];
+
+    act(() => {
+      result.current.lobby.matchOver(onCourt, 'team1');
+    });
+    expect(result.current.undoLabel).toBe('場地 1 比賽結果');
+
+    act(() => {
+      result.current.lobby.undo();
+    });
+
+    expect(result.current.state.activeMatches).toEqual(before.activeMatches);
+    expect(result.current.state.players).toEqual(before.players);
+    expect(result.current.state.history).toEqual([]);
+  });
+
+  it('never suggests players who are in a locked group', () => {
+    const { result } = setUpLobby();
+    const ids = result.current.state.players.map((p) => p.id).slice(0, 4);
+    act(() => {
+      result.current.lobby.addManualMatch(ids);
+    });
+
+    const suggested = result.current.plan.now.filter((g) => g.source === 'suggested').flatMap((g) => getMatchPlayers(g.match));
+    expect(suggested.some((p) => ids.includes(p.id))).toBe(false);
+    expect(result.current.plan.now[0].source).toBe('locked');
   });
 });

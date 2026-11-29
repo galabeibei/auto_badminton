@@ -13,7 +13,7 @@ import { BetaBadge, ClassicLink } from './components/ui/Edition';
 import { HomeScreen } from './screens/HomeScreen';
 import { CourtsScreen } from './screens/CourtsScreen';
 import { ModeScreen } from './screens/ModeScreen';
-import { StrategyScreen } from './screens/StrategyScreen';
+import { SettingsScreen } from './screens/SettingsScreen';
 import { PlayerListScreen } from './screens/PlayerListScreen';
 import { RunScreen } from './screens/RunScreen/RunScreen';
 import { StatsScreen } from './screens/StatsScreen';
@@ -23,7 +23,7 @@ const SCREEN_BY_STAGE: Record<Stage, React.ComponentType> = {
   [Stage.HOME]: HomeScreen,
   [Stage.COURTS]: CourtsScreen,
   [Stage.MODE]: ModeScreen,
-  [Stage.STRATEGY]: StrategyScreen,
+  [Stage.SETTINGS]: SettingsScreen,
   [Stage.PLAYER_LIST]: PlayerListScreen,
   [Stage.RUN]: RunScreen,
   [Stage.STATS]: StatsScreen,

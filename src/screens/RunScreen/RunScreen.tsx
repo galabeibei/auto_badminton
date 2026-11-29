@@ -1,12 +1,12 @@
-import React, { useState } from 'react';
-import { BarChart2, Bot, HelpingHand, History, PlusCircle, UserCog, Volume2, VolumeX } from 'lucide-react';
-import { getAvailablePlayersSorted, getMatchPlayerIds, getNextPlayablePlannedMatchId, getPlannedMatches, SystemStrategy } from '../../domain';
+import React, { useMemo, useState } from 'react';
+import { BarChart2, History, PlusCircle, SlidersHorizontal, Undo2, UserCog, Volume2, VolumeX } from 'lucide-react';
+import { getCourtsideStatuses, getMatchPlayerIds, RestPreference } from '../../domain';
 import type { Match, MatchOutcome, QueueSlot } from '../../domain';
 import { Button } from '../../components/ui/Button';
 import { MessageModal } from '../../components/ui/MessageModal';
 import type { MessageType } from '../../components/ui/MessageModal';
 import { CourtGrid } from '../../components/match/CourtGrid';
-import { PlannedOrderPanel } from '../../components/match/PlannedOrderPanel';
+import { WaitingList } from '../../components/match/WaitingList';
 import { PlayerSelectModal } from '../../components/player/PlayerSelectModal';
 import { PlayerReplaceModal } from '../../components/player/PlayerReplaceModal';
 import { PlayerActionSheet } from '../../components/modals/PlayerActionSheet';
@@ -15,31 +15,19 @@ import { HistoryModal } from '../../components/modals/HistoryModal';
 import { ResultModal } from '../../components/modals/ResultModal';
 import { NoScoreConfirmModal } from '../../components/modals/NoScoreConfirmModal';
 import { FinishConfirmModal } from '../../components/modals/FinishConfirmModal';
-import { RegroupConfirmModal } from '../../components/modals/RegroupConfirmModal';
 import { useAppState } from '../../hooks/useAppState';
+import { useLobbyPlan } from '../../hooks/useLobbyPlan';
 import { useRunLobbyActions } from '../../hooks/useRunLobbyActions';
 import type { MatchResultSummary } from '../../hooks/useRunLobbyActions';
 import { Stage } from '../../state/appState';
-import { AssistQueuePanel } from './AssistQueuePanel';
-import { AutoQueuePanel } from './AutoQueuePanel';
 import { useCopy } from '../../hooks/useCopy';
-
-export interface QueuePanelProps {
-  selection: QueueSlot | null;
-  onPlayerClick: (matchId: string, teamId: 'team1' | 'team2', index: number) => void;
-  onPlayerLongPress: (matchId: string, teamId: 'team1' | 'team2', index: number) => void;
-  onGoToCourt: (match: Match) => void;
-  onDeleteManualMatch: (matchId: string) => void;
-  /** Ids currently pinned into the pre-arranged order panel - these are excluded from the panel's own sections. */
-  plannedIds: Set<string>;
-  onTogglePlanned: (matchId: string) => void;
-  showMessage: (title: string, content: React.ReactNode, type?: MessageType) => void;
-}
+import { NextUpPanel, UpcomingPanel } from './GroupPanels';
 
 export const RunScreen: React.FC = () => {
-  const { state, dispatch } = useAppState();
+  const { state, dispatch, undoLabel } = useAppState();
   const copy = useCopy();
   const lobby = useRunLobbyActions();
+  const { plan, now, vetoSuggestion } = useLobbyPlan();
 
   const [selection, setSelection] = useState<QueueSlot | null>(null);
   const [actionSheetTarget, setActionSheetTarget] = useState<QueueSlot | null>(null);
@@ -55,46 +43,56 @@ export const RunScreen: React.FC = () => {
   const showMessage = (title: string, content: React.ReactNode, type: MessageType = 'info') =>
     setMessageData({ title, content, type });
 
-  const isAssist = state.strategy === SystemStrategy.ASSIST;
-  const manualQueue = state.queue.filter((m) => m.isManual);
-  const systemQueue = state.queue.filter((m) => !m.isManual);
+  // Every group on screen, locked or suggested, by id - edits need the whole match.
+  const shownMatches = useMemo(
+    () => new Map([...plan.now, ...plan.upcoming].map((g) => [g.match.id, g.match] as const)),
+    [plan],
+  );
+  const findMatch = (id: string) => shownMatches.get(id) ?? state.queue.find((m) => m.id === id);
 
   const activePlayerIds = getMatchPlayerIds(state.activeMatches);
-  const manualQueuedIds = getMatchPlayerIds(manualQueue);
-  const systemQueuedIds = getMatchPlayerIds(systemQueue);
+  const lockedPlayerIds = getMatchPlayerIds(state.queue);
+  const suggestedPlayerIds = getMatchPlayerIds(
+    [...plan.now, ...plan.upcoming].filter((g) => g.source === 'suggested').map((g) => g.match),
+  );
+  const statuses = getCourtsideStatuses(plan, state.players, state.activeMatches, state.history, state.queue);
+  const freeCourts = Math.max(0, state.courtCount - state.activeMatches.length);
 
-  const handlePlayerClick = (matchId: string, teamId: 'team1' | 'team2', index: number) => {
-    const slot: QueueSlot = { matchId, teamId, index };
+  const restLabel = {
+    [RestPreference.REST]: copy.settings.restTitle,
+    [RestPreference.BALANCED]: copy.settings.balancedTitle,
+    [RestPreference.MIX]: copy.settings.mixTitle,
+  }[state.restPreference];
+
+  const handlePlayerClick = (match: Match, teamId: 'team1' | 'team2', index: number) => {
+    const slot: QueueSlot = { matchId: match.id, teamId, index };
     if (!selection) {
       setSelection(slot);
       return;
     }
-    if (selection.matchId === matchId && selection.teamId === teamId && selection.index === index) {
+    if (selection.matchId === match.id && selection.teamId === teamId && selection.index === index) {
       setSelection(null);
       return;
     }
 
-    const result = lobby.trySwapPlayers(selection, slot, { allowCrossSession: isAssist });
-    if (!result.ok) {
-      if (result.reason === 'CROSS_SESSION') {
-        showMessage('無法交換', '自動模式下，為確保輪次公平性，無法跨 Session 交換選手。', 'warning');
-      } else {
-        showMessage('無法交換', '這會導致同一場比賽出現重複選手！', 'error');
-      }
-    }
+    const source = findMatch(selection.matchId);
     setSelection(null);
+    if (!source) return;
+    const result = lobby.trySwapPlayers({ ...selection, match: source }, { ...slot, match });
+    if (!result.ok) showMessage('無法交換', '這會導致同一場比賽出現重複選手！', 'error');
   };
 
-  const handlePlayerLongPress = (matchId: string, teamId: 'team1' | 'team2', index: number) => {
-    setActionSheetTarget({ matchId, teamId, index });
+  const handlePlayerLongPress = (match: Match, teamId: 'team1' | 'team2', index: number) => {
+    setActionSheetTarget({ matchId: match.id, teamId, index });
   };
 
   const handleActionSheetSwap = () => {
     if (!actionSheetTarget) return;
-    const { matchId, teamId, index } = actionSheetTarget;
+    const match = findMatch(actionSheetTarget.matchId);
+    const { teamId, index } = actionSheetTarget;
     setActionSheetTarget(null);
     // Reuses the exact same select/complete-swap logic a plain click uses.
-    handlePlayerClick(matchId, teamId, index);
+    if (match) handlePlayerClick(match, teamId, index);
   };
 
   const handleActionSheetModify = () => {
@@ -102,18 +100,15 @@ export const RunScreen: React.FC = () => {
     setActionSheetTarget(null);
   };
 
-  const findPlayerAtSlot = (slot: QueueSlot) => {
-    const match = state.queue.find((m) => m.id === slot.matchId);
-    return match?.[slot.teamId].players[slot.index] ?? null;
-  };
+  const findPlayerAtSlot = (slot: QueueSlot) => findMatch(slot.matchId)?.[slot.teamId].players[slot.index] ?? null;
 
   const handleReplaceConfirm = (replacementId: string) => {
     if (!replaceModalTarget) return;
-    const result = lobby.replacePlayer(replaceModalTarget, replacementId);
-    if (!result.ok) {
-      showMessage('無法替換', '這會導致同一場比賽出現重複選手！', 'error');
-    }
+    const match = findMatch(replaceModalTarget.matchId);
     setReplaceModalTarget(null);
+    if (!match) return;
+    const result = lobby.replacePlayer({ ...replaceModalTarget, match }, replacementId);
+    if (!result.ok) showMessage('無法替換', '這會導致同一場比賽出現重複選手！', 'error');
   };
 
   const handleGoToCourt = (match: Match) => {
@@ -142,38 +137,24 @@ export const RunScreen: React.FC = () => {
 
   const handleManualGroupConfirm = (selectedIds: string[]) => {
     lobby.addManualMatch(selectedIds);
-    showMessage('手動分組成功', '已建立分組，請在手動分組區查看。', 'success');
+    showMessage('手動分組成功', '已建立分組，場地空出時會優先上場。', 'success');
   };
 
   const unfinishedCount = state.activeMatches.length + state.queue.length;
 
-  const plannedIds = new Set(state.plannedOrder);
-  const plannedMatches = getPlannedMatches(state.plannedOrder, state.queue);
-  const nextPlayablePlannedId = getNextPlayablePlannedMatchId(
-    state.plannedOrder,
-    state.queue,
-    state.activeMatches,
-    state.courtCount,
-  );
+  const actionSheetPlayer = actionSheetTarget ? findPlayerAtSlot(actionSheetTarget) : null;
+  const replaceTargetPlayer = replaceModalTarget ? findPlayerAtSlot(replaceModalTarget) : null;
+  const replaceTargetMatch = replaceModalTarget ? findMatch(replaceModalTarget.matchId) : undefined;
+  const replaceDisabledIds = new Set(replaceTargetMatch ? getMatchPlayerIds([replaceTargetMatch]) : []);
+  if (replaceTargetPlayer) replaceDisabledIds.delete(replaceTargetPlayer.id);
 
-  const panelProps: QueuePanelProps = {
+  const groupProps = {
     selection,
     onPlayerClick: handlePlayerClick,
     onPlayerLongPress: handlePlayerLongPress,
-    onGoToCourt: handleGoToCourt,
-    onDeleteManualMatch: lobby.deleteManualMatch,
-    plannedIds,
-    onTogglePlanned: lobby.togglePlanned,
-    showMessage,
+    onLock: lobby.lockSuggested,
+    onDelete: lobby.deleteManualMatch,
   };
-
-  const actionSheetPlayer = actionSheetTarget ? findPlayerAtSlot(actionSheetTarget) : null;
-  const replaceTargetPlayer = replaceModalTarget ? findPlayerAtSlot(replaceModalTarget) : null;
-  const replaceTargetMatch = replaceModalTarget
-    ? state.queue.find((m) => m.id === replaceModalTarget.matchId)
-    : undefined;
-  const replaceDisabledIds = new Set(replaceTargetMatch ? getMatchPlayerIds([replaceTargetMatch]) : []);
-  if (replaceTargetPlayer) replaceDisabledIds.delete(replaceTargetPlayer.id);
 
   return (
     <div className="max-w-7xl mx-auto p-4 space-y-6">
@@ -185,8 +166,8 @@ export const RunScreen: React.FC = () => {
         onClose={() => setShowManualModal(false)}
         players={state.players}
         activePlayerIds={activePlayerIds}
-        manualQueuedIds={manualQueuedIds}
-        systemQueuedIds={systemQueuedIds}
+        manualQueuedIds={lockedPlayerIds}
+        systemQueuedIds={suggestedPlayerIds}
         onConfirm={handleManualGroupConfirm}
       />
       <PlayerActionSheet
@@ -203,8 +184,8 @@ export const RunScreen: React.FC = () => {
         players={state.players}
         disabledIds={replaceDisabledIds}
         activePlayerIds={activePlayerIds}
-        manualQueuedIds={manualQueuedIds}
-        systemQueuedIds={systemQueuedIds}
+        manualQueuedIds={lockedPlayerIds}
+        systemQueuedIds={suggestedPlayerIds}
         onConfirm={handleReplaceConfirm}
       />
       <StatsModal isOpen={showStats} onClose={() => setShowStats(false)} players={state.players} activeMatches={state.activeMatches} />
@@ -217,39 +198,20 @@ export const RunScreen: React.FC = () => {
         onCancel={() => setShowFinishModal(false)}
       />
       <ResultModal result={resultModal} onClose={() => setResultModal(null)} />
-      <RegroupConfirmModal
-        isOpen={state.hasPendingMmrEdits}
-        onConfirm={lobby.applyRegroup}
-        onCancel={lobby.dismissRegroup}
-      />
 
-      <div
-        className={`flex flex-col md:flex-row justify-between items-center bg-white p-6 rounded-xl shadow-sm border border-slate-200 gap-4 border-l-8 ${
-          isAssist ? 'border-l-orange-500' : 'border-l-blue-500'
-        }`}
-      >
+      <div className="flex flex-col md:flex-row justify-between items-center bg-white p-6 rounded-xl shadow-sm border border-slate-200 gap-4 border-l-8 border-l-emerald-500">
         <div>
           <h2 className="text-2xl font-bold text-slate-800 flex items-center gap-2">{copy.lobby.title}</h2>
           <div className="flex flex-wrap items-center gap-2 text-sm text-slate-500 mt-1 [&>span]:whitespace-nowrap">
-            {isAssist ? (
-              <span className="bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full text-xs font-bold flex items-center gap-1">
-                <HelpingHand size={12} /> {copy.lobby.assistBadge}
-              </span>
-            ) : (
-              <span className="bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full text-xs font-bold flex items-center gap-1">
-                <Bot size={12} /> {copy.lobby.autoBadge}
-              </span>
-            )}
+            <span className="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full text-xs font-bold flex items-center gap-1">
+              <SlidersHorizontal size={12} /> {restLabel}
+            </span>
             <span className="w-1 h-1 rounded-full bg-slate-300" />
             <span>{copy.lobby.courts}: {state.courtCount}</span>
             <span className="w-1 h-1 rounded-full bg-slate-300" />
             <span>{copy.lobby.playing}: {state.activeMatches.length}</span>
             <span className="w-1 h-1 rounded-full bg-slate-300" />
-            {isAssist ? (
-              <span>{copy.lobby.waiting}: {getAvailablePlayersSorted(state.players, state.activeMatches, state.queue).length}</span>
-            ) : (
-              <span>{copy.lobby.total}: {state.players.length}</span>
-            )}
+            <span>{copy.lobby.waiting}: {statuses.length}</span>
           </div>
         </div>
         <div className="flex gap-3 flex-wrap justify-center items-center">
@@ -259,18 +221,25 @@ export const RunScreen: React.FC = () => {
           <Button onClick={() => setShowManualModal(true)} className="bg-purple-600 hover:bg-purple-700 text-white shadow-md flex items-center gap-2">
             <PlusCircle size={18} /> {copy.lobby.manualMatch}
           </Button>
+          {undoLabel && (
+            <Button variant="outline" onClick={lobby.undo} className="flex items-center gap-2" title={`復原：${undoLabel}`}>
+              <Undo2 size={16} /> {copy.lobby.undo}
+              <span className="hidden sm:inline text-xs text-slate-500">（{undoLabel}）</span>
+            </Button>
+          )}
           <div className="w-[1px] h-8 bg-slate-200 mx-1 hidden md:block" />
           <Button
             variant="outline"
             onClick={lobby.toggleSound}
             className={`flex items-center gap-2 ${lobby.isSoundEnabled ? 'text-blue-600 border-blue-200 bg-blue-50' : 'text-slate-400'}`}
+            aria-label={lobby.isSoundEnabled ? '關閉語音' : '開啟語音'}
           >
             {lobby.isSoundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
           </Button>
-          <Button variant="secondary" onClick={() => setShowHistory(true)}>
+          <Button variant="secondary" onClick={() => setShowHistory(true)} aria-label="比賽紀錄">
             <History size={16} />
           </Button>
-          <Button variant="secondary" onClick={() => setShowStats(true)}>
+          <Button variant="secondary" onClick={() => setShowStats(true)} aria-label="選手統計">
             <BarChart2 size={16} />
           </Button>
           <Button variant="danger" onClick={() => setShowFinishModal(true)}>
@@ -289,18 +258,21 @@ export const RunScreen: React.FC = () => {
         onNoScore={setNoScoreModal}
       />
 
-      <PlannedOrderPanel
-        plannedMatches={plannedMatches}
-        nextPlayableId={nextPlayablePlannedId}
-        selection={selection}
-        onPlayerClick={handlePlayerClick}
-        onPlayerLongPress={handlePlayerLongPress}
-        onGoToCourt={handleGoToCourt}
-        onRemove={lobby.togglePlanned}
-        onMove={lobby.movePlanned}
+      {freeCourts > 0 ? (
+        <NextUpPanel groups={plan.now} onGoToCourt={handleGoToCourt} onVeto={vetoSuggestion} {...groupProps} />
+      ) : (
+        <p className="text-sm text-slate-400">{copy.lobby.noFreeCourt}</p>
+      )}
+
+      <UpcomingPanel
+        groups={plan.upcoming}
+        now={now}
+        onMove={lobby.moveLocked}
+        lockedOrder={state.queue.map((m) => m.id)}
+        {...groupProps}
       />
 
-      {isAssist ? <AssistQueuePanel {...panelProps} /> : <AutoQueuePanel {...panelProps} />}
+      <WaitingList statuses={statuses} players={state.players} now={now} />
     </div>
   );
 };

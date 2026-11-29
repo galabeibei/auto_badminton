@@ -55,36 +55,6 @@ describe('swapPlayersInQueue', () => {
     expect(result).toEqual({ ok: false, reason: 'DUPLICATE' });
   });
 
-  it('rejects a cross-session swap when allowCrossSession is false (Auto mode)', () => {
-    const players = Array.from({ length: 8 }, (_, i) => makeTestPlayer({ id: `p${i}` }));
-    const m1 = makeTestMatch({ id: 'm1', players: [players[0], players[1], players[2], players[3]], sessionId: 0 });
-    const m2 = makeTestMatch({ id: 'm2', players: [players[4], players[5], players[6], players[7]], sessionId: 1 });
-
-    const result = swapPlayersInQueue(
-      [m1, m2],
-      { matchId: 'm1', teamId: 'team1', index: 0 },
-      { matchId: 'm2', teamId: 'team1', index: 0 },
-      { allowCrossSession: false },
-    );
-
-    expect(result).toEqual({ ok: false, reason: 'CROSS_SESSION' });
-  });
-
-  it('allows a same-session swap even when allowCrossSession is false', () => {
-    const players = Array.from({ length: 8 }, (_, i) => makeTestPlayer({ id: `p${i}` }));
-    const m1 = makeTestMatch({ id: 'm1', players: [players[0], players[1], players[2], players[3]], sessionId: 0 });
-    const m2 = makeTestMatch({ id: 'm2', players: [players[4], players[5], players[6], players[7]], sessionId: 0 });
-
-    const result = swapPlayersInQueue(
-      [m1, m2],
-      { matchId: 'm1', teamId: 'team1', index: 0 },
-      { matchId: 'm2', teamId: 'team1', index: 0 },
-      { allowCrossSession: false },
-    );
-
-    expect(result.ok).toBe(true);
-  });
-
   it('returns NOT_FOUND when a referenced match id does not exist in the queue', () => {
     const players = Array.from({ length: 4 }, (_, i) => makeTestPlayer({ id: `p${i}` }));
     const m1 = makeTestMatch({ id: 'm1', players: [players[0], players[1], players[2], players[3]] });

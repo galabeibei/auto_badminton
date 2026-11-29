@@ -1,17 +1,19 @@
 import { useCallback } from 'react';
 import {
+  accrueFairShare,
   applyMatchResult,
   applyWaitTimeOnStart,
   checkPlayerConflict,
   createManualMatch,
-  dropSystemMatches,
+  lockSuggestion,
   processNoScoreMatch,
   refreshMatchPlayers,
   replacePlayerInMatch,
+  revertFairShare,
   revertWaitTimeOnRequeue,
   swapPlayersInQueue,
 } from '../domain';
-import type { Match, MatchOutcome, MatchResultChange, Player, QueueSlot, ReplaceOutcome } from '../domain';
+import type { Match, MatchOutcome, MatchResultChange, Player, QueueSlot, ReplaceOutcome, SwapOutcome } from '../domain';
 import { MatchStatus } from '../domain';
 import { useAppState } from './useAppState';
 import { useMatchAnnouncer } from './useMatchAnnouncer';
@@ -29,9 +31,10 @@ export interface MatchResultSummary {
 }
 
 /**
- * Handlers shared by both the Assist and Auto run screens: everything that
- * isn't "how do we decide what to suggest next" (that part is strategy
- * -specific and lives in useAssistQueueEngine / useAutoQueueEngine).
+ * Every lobby action. System suggestions are not stored anywhere (the lobby
+ * plan recomputes them), so actions that touch one take the suggestion
+ * itself: starting it sends it straight to a court, and editing it first
+ * turns it into a locked group the admin owns.
  */
 export const useRunLobbyActions = () => {
   const { state, dispatch } = useAppState();
@@ -55,13 +58,15 @@ export const useRunLobbyActions = () => {
       }
 
       const now = Date.now();
-      const updatedPlayers = applyWaitTimeOnStart(state.players, match, now, state.sessionStartTime);
+      const waited = applyWaitTimeOnStart(state.players, match, now, state.sessionStartTime);
+      const { players: updatedPlayers, accrual } = accrueFairShare(waited);
 
       const freshMatch: Match = {
         ...refreshMatchPlayers(match, updatedPlayers),
         status: MatchStatus.PLAYING,
         courtId: availableCourt,
         startTime: now,
+        shareAccrual: accrual,
       };
 
       announceMatch(freshMatch);
@@ -103,6 +108,7 @@ export const useRunLobbyActions = () => {
     [state.players, dispatch],
   );
 
+  /** 重排: the match comes off court unplayed and waits at the front of the locked groups. */
   const returnToQueue = useCallback(
     (match: Match) => {
       const queuedMatch: Match = {
@@ -111,11 +117,14 @@ export const useRunLobbyActions = () => {
         courtId: undefined,
         startTime: undefined,
         endTime: undefined,
+        seq: 0,
         isManual: true,
+        shareAccrual: undefined,
       };
-      // They never played, so the wait credited when they went on is handed
-      // back - otherwise the same interval is counted again on the way out.
-      const updatedPlayers = revertWaitTimeOnRequeue(state.players, match, state.sessionStartTime);
+      // They never played, so the wait credited when they went on and the
+      // fair share handed out to everyone are both given back.
+      const refunded = revertWaitTimeOnRequeue(state.players, match, state.sessionStartTime);
+      const updatedPlayers = revertFairShare(refunded, match.shareAccrual);
       dispatch({ type: 'MATCH_RETURNED_TO_QUEUE', match: queuedMatch, updatedPlayers });
     },
     [state.players, state.sessionStartTime, dispatch],
@@ -128,13 +137,10 @@ export const useRunLobbyActions = () => {
         .filter((p): p is Player => !!p);
       if (selectedPlayers.length !== 4) return;
 
-      const newMatch = createManualMatch(
-        selectedPlayers as [Player, Player, Player, Player],
-        state.sessionCounter,
-      );
-      dispatch({ type: 'QUEUE_UPDATED', queue: [newMatch, ...state.queue] });
+      const newMatch = createManualMatch(selectedPlayers as [Player, Player, Player, Player]);
+      dispatch({ type: 'QUEUE_UPDATED', queue: [...state.queue, newMatch] });
     },
-    [state.players, state.sessionCounter, state.queue, dispatch],
+    [state.players, state.queue, dispatch],
   );
 
   const deleteManualMatch = useCallback(
@@ -144,63 +150,85 @@ export const useRunLobbyActions = () => {
     [state.queue, dispatch],
   );
 
-  const trySwapPlayers = useCallback(
-    (source: QueueSlot, target: QueueSlot, options: { allowCrossSession: boolean }) => {
-      const result = swapPlayersInQueue(state.queue, source, target, options);
-      if (result.ok) {
-        dispatch({ type: 'QUEUE_UPDATED', queue: result.queue });
-      }
-      return result;
+  /** Moves a locked group up or down the order they take courts in. */
+  const moveLocked = useCallback(
+    (matchId: string, direction: 'up' | 'down') => {
+      const index = state.queue.findIndex((m) => m.id === matchId);
+      const target = direction === 'up' ? index - 1 : index + 1;
+      if (index === -1 || target < 0 || target >= state.queue.length) return;
+      const queue = [...state.queue];
+      [queue[index], queue[target]] = [queue[target], queue[index]];
+      dispatch({ type: 'QUEUE_UPDATED', queue });
     },
     [state.queue, dispatch],
   );
 
-  const replacePlayer = useCallback(
-    (target: QueueSlot, replacementPlayerId: string): ReplaceOutcome => {
-      const replacement = state.players.find((p) => p.id === replacementPlayerId);
-      if (!replacement) return { ok: false, reason: 'NOT_FOUND' };
-
-      const result = replacePlayerInMatch(state.queue, target, replacement);
-      if (result.ok) {
-        dispatch({ type: 'QUEUE_UPDATED', queue: result.queue });
-      }
-      return result;
+  /** Pins a suggestion: it becomes a locked group and keeps its place in line. */
+  const lockSuggested = useCallback(
+    (match: Match) => {
+      dispatch({ type: 'QUEUE_UPDATED', queue: [...state.queue, lockSuggestion(match)] });
     },
-    [state.players, state.queue, dispatch],
+    [state.queue, dispatch],
   );
 
   /**
-   * "重新安排分組" after ratings were corrected: throws away the suggestions
-   * that were computed from the old ratings so the Assist/Auto engine
-   * immediately plans fresh ones. Manual groupings and matches already on
-   * court are deliberately kept.
+   * Locks whichever of the given matches are suggestions, so an edit can be
+   * applied to the queue. Returns the queue to edit and where each match now
+   * lives in it.
    */
-  const applyRegroup = useCallback(() => {
-    dispatch({ type: 'REGROUP_APPLIED', queue: dropSystemMatches(state.queue) });
-  }, [state.queue, dispatch]);
-
-  /** "保留目前分組": keeps the existing suggestions and stops asking. */
-  const dismissRegroup = useCallback(() => {
-    dispatch({ type: 'REGROUP_DISMISSED' });
-  }, [dispatch]);
-
-  const togglePlanned = useCallback(
-    (matchId: string) => {
-      if (state.plannedOrder.includes(matchId)) {
-        dispatch({ type: 'PLANNED_ORDER_REMOVED', matchId });
-      } else {
-        dispatch({ type: 'PLANNED_ORDER_ADDED', matchId });
-      }
+  const withLocked = useCallback(
+    (matches: Match[]) => {
+      let queue = state.queue;
+      const idFor = new Map<string, string>();
+      matches.forEach((m) => {
+        if (idFor.has(m.id)) return;
+        if (queue.some((q) => q.id === m.id)) {
+          idFor.set(m.id, m.id);
+          return;
+        }
+        const locked = lockSuggestion(m);
+        queue = [...queue, locked];
+        idFor.set(m.id, locked.id);
+      });
+      return { queue, idFor };
     },
-    [state.plannedOrder, dispatch],
+    [state.queue],
   );
 
-  const movePlanned = useCallback(
-    (matchId: string, direction: 'up' | 'down') => {
-      dispatch({ type: 'PLANNED_ORDER_MOVED', matchId, direction });
+  /**
+   * Swaps the players at two slots (in locked groups or suggestions). Touching
+   * a suggestion locks it first: once the admin has rearranged a group, it's
+   * theirs.
+   */
+  const trySwapPlayers = useCallback(
+    (source: QueueSlot & { match: Match }, target: QueueSlot & { match: Match }): SwapOutcome => {
+      const { queue, idFor } = withLocked([source.match, target.match]);
+      const result = swapPlayersInQueue(
+        queue,
+        { ...source, matchId: idFor.get(source.match.id) ?? source.matchId },
+        { ...target, matchId: idFor.get(target.match.id) ?? target.matchId },
+      );
+      if (result.ok) dispatch({ type: 'QUEUE_UPDATED', queue: result.queue });
+      return result;
     },
-    [dispatch],
+    [withLocked, dispatch],
   );
+
+  /** Puts any roster player in a slot (修改). Editing a suggestion locks it first. */
+  const replacePlayer = useCallback(
+    (target: QueueSlot & { match: Match }, replacementPlayerId: string): ReplaceOutcome => {
+      const replacement = state.players.find((p) => p.id === replacementPlayerId);
+      if (!replacement) return { ok: false, reason: 'NOT_FOUND' };
+
+      const { queue, idFor } = withLocked([target.match]);
+      const result = replacePlayerInMatch(queue, { ...target, matchId: idFor.get(target.match.id) ?? target.matchId }, replacement);
+      if (result.ok) dispatch({ type: 'QUEUE_UPDATED', queue: result.queue });
+      return result;
+    },
+    [state.players, withLocked, dispatch],
+  );
+
+  const undo = useCallback(() => dispatch({ type: 'UNDO' }), [dispatch]);
 
   return {
     isSoundEnabled,
@@ -211,11 +239,10 @@ export const useRunLobbyActions = () => {
     returnToQueue,
     addManualMatch,
     deleteManualMatch,
+    moveLocked,
+    lockSuggested,
     trySwapPlayers,
     replacePlayer,
-    applyRegroup,
-    dismissRegroup,
-    togglePlanned,
-    movePlanned,
+    undo,
   };
 };

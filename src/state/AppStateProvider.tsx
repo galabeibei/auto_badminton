@@ -1,8 +1,8 @@
-import React, { useReducer } from 'react';
-import { appReducer } from './appReducer';
+import React, { useMemo, useReducer } from 'react';
 import { initialAppState } from './appState';
 import type { AppState } from './appState';
 import { AppStateContext } from './appStateContext';
+import { createUndoableState, undoableReducer } from './undoHistory';
 
 interface AppStateProviderProps {
   children: React.ReactNode;
@@ -11,9 +11,12 @@ interface AppStateProviderProps {
 }
 
 export const AppStateProvider: React.FC<AppStateProviderProps> = ({ children, initialState }) => {
-  const [state, dispatch] = useReducer(appReducer, initialState ?? initialAppState);
+  const [history, dispatch] = useReducer(undoableReducer, initialState ?? initialAppState, createUndoableState);
 
-  return (
-    <AppStateContext.Provider value={{ state, dispatch }}>{children}</AppStateContext.Provider>
+  const value = useMemo(
+    () => ({ state: history.present, dispatch, undoLabel: history.past[0]?.label ?? null }),
+    [history],
   );
+
+  return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;
 };
