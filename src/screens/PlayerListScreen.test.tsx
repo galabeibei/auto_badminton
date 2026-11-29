@@ -89,6 +89,23 @@ describe('PlayerListScreen', () => {
     expect(screen.queryByText('Benched')).not.toBeInTheDocument();
   });
 
+  it('pairs two players as fixed partners, both ways, and moves someone to a new partner', async () => {
+    const user = userEvent.setup();
+    const players = ['Ann', 'Ben', 'Cat', 'Dan'].map((name) => makeTestPlayer({ id: name, name }));
+    renderWithAppState(<PlayerListScreen />, { ...initialAppState, stage: Stage.PLAYER_LIST, players });
+
+    await user.selectOptions(screen.getByLabelText('Ann 的固定搭檔'), 'Ben');
+    expect(screen.getByLabelText('Ann 的固定搭檔')).toHaveValue('Ben');
+    expect(screen.getByLabelText('Ben 的固定搭檔')).toHaveValue('Ann');
+
+    await user.selectOptions(screen.getByLabelText('Cat 的固定搭檔'), 'Ann');
+    expect(screen.getByLabelText('Ann 的固定搭檔')).toHaveValue('Cat');
+    expect(screen.getByLabelText('Ben 的固定搭檔')).toHaveValue('');
+
+    await user.selectOptions(screen.getByLabelText('Cat 的固定搭檔'), '');
+    expect(screen.getByLabelText('Ann 的固定搭檔')).toHaveValue('');
+  });
+
   describe('editing a rating in the roster table', () => {
     /** Adds one player and hands back their rating field. */
     const addAlice = async (user: ReturnType<typeof userEvent.setup>) => {

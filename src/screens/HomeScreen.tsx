@@ -1,10 +1,47 @@
-import React from 'react';
-import { PlayCircle } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowRightLeft, PlayCircle } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { useAppState } from '../hooks/useAppState';
 import { useTheme } from '../hooks/useTheme';
 import { Stage } from '../state/appState';
+import { convertClassicSave, readClassicSave } from '../state/classicImport';
 import { useCopy } from '../hooks/useCopy';
+
+/**
+ * While both editions are published, someone switching over mid-evening can
+ * bring the classic edition's game along: the roster with tonight's stats,
+ * finished matches and anything still on court. The classic save is only read.
+ */
+const ClassicImportCard: React.FC = () => {
+  const { dispatch } = useAppState();
+  const [save] = useState(readClassicSave);
+  if (!save) return null;
+
+  const { players, history, activeMatches } = save.state;
+  const savedAt = save.savedAt
+    ? new Date(save.savedAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : null;
+
+  return (
+    <div className="mt-10 w-full max-w-lg bg-white border border-amber-200 rounded-xl p-5 text-left shadow-sm">
+      <h3 className="font-bold text-slate-800 flex items-center gap-2">
+        <ArrowRightLeft size={18} className="text-amber-500" /> 偵測到舊版的資料
+      </h3>
+      <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+        {players.length} 位選手，已打 {history.length} 場
+        {activeMatches.length > 0 && `，場上還有 ${activeMatches.length} 場`}
+        {savedAt && `（${savedAt} 存檔）`}。可以帶到新版繼續，舊版的資料不會被改動。
+      </p>
+      <Button
+        className="mt-4 w-full"
+        variant="outline"
+        onClick={() => dispatch({ type: 'STATE_RESTORED', state: convertClassicSave(save) })}
+      >
+        帶入舊版的名單和紀錄
+      </Button>
+    </div>
+  );
+};
 
 export const HomeScreen: React.FC = () => {
   const { dispatch } = useAppState();
@@ -37,6 +74,8 @@ export const HomeScreen: React.FC = () => {
         <PlayCircle size={28} />
         {copy.home.start}
       </Button>
+
+      <ClassicImportCard />
     </div>
   );
 };

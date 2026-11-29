@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  Copy,
   FileText,
   Link as LinkIcon,
   PauseCircle,
@@ -31,6 +32,7 @@ import type { MessageType } from '../components/ui/MessageModal';
 import { useAppState } from '../hooks/useAppState';
 import { Stage } from '../state/appState';
 import { useCopy } from '../hooks/useCopy';
+import { copyRoster } from '../lib/rosterCopy';
 
 type ImportMode = 'text' | 'file' | 'url';
 
@@ -56,8 +58,8 @@ export const PlayerListScreen: React.FC = () => {
 
   const [testCount, setTestCount] = useState(courtCount * 7);
 
-  const [messageData, setMessageData] = useState<{ title: string; content: string; type: MessageType } | null>(null);
-  const showMessage = (title: string, content: string, type: MessageType = 'info') =>
+  const [messageData, setMessageData] = useState<{ title: string; content: React.ReactNode; type: MessageType } | null>(null);
+  const showMessage = (title: string, content: React.ReactNode, type: MessageType = 'info') =>
     setMessageData({ title, content, type });
 
   const addPlayer = () => {
@@ -79,6 +81,14 @@ export const PlayerListScreen: React.FC = () => {
   const removePlayer = (id: string) => dispatch({ type: 'PLAYER_REMOVED', playerId: id });
   const changeMMR = (id: string, mmr: number) => dispatch({ type: 'PLAYER_MMR_CHANGED', playerId: id, mmr });
   const toggleActive = (id: string) => dispatch({ type: 'PLAYER_ACTIVE_TOGGLED', playerId: id });
+  const setPartner = (id: string, partnerId: string) =>
+    dispatch({ type: 'PARTNER_SET', playerId: id, partnerId: partnerId || null });
+
+  const handleCopyRoster = async () => {
+    setMessageData(
+      await copyRoster(players, '已複製名單（姓名、性別、積分）。要回到舊版時，在舊版的「批量匯入」貼上即可。'),
+    );
+  };
 
   const generateTestPlayersHandler = () => {
     dispatch({ type: 'PLAYERS_ADDED', players: generateTestPlayers(testCount, players) });
@@ -196,7 +206,7 @@ export const PlayerListScreen: React.FC = () => {
           <span className="text-slate-400">{copy.players.resting}: {players.length - activeCount}</span>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center justify-center gap-3">
           <div className="flex items-center bg-purple-50 rounded-md border border-purple-100 overflow-hidden">
             <ScrollPicker min={4} max={Math.max(100, courtCount * 10)} value={testCount} onChange={setTestCount} height={40} />
             <button
@@ -214,6 +224,14 @@ export const PlayerListScreen: React.FC = () => {
             className="text-blue-600 text-sm hover:underline flex items-center gap-1 font-medium bg-blue-50 px-3 py-2 rounded-lg"
           >
             <Upload size={14} /> {copy.players.bulkImport}
+          </button>
+          <button
+            type="button"
+            onClick={handleCopyRoster}
+            disabled={players.length === 0}
+            className="text-slate-600 text-sm hover:underline flex items-center gap-1 font-medium bg-slate-100 px-3 py-2 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <Copy size={14} /> 複製名單
           </button>
         </div>
       </div>
@@ -313,7 +331,7 @@ export const PlayerListScreen: React.FC = () => {
         </div>
       )}
 
-      <div className="bg-slate-50 rounded-lg border border-slate-200 overflow-hidden max-h-[400px] overflow-y-auto mb-8">
+      <div className="bg-slate-50 rounded-lg border border-slate-200 overflow-x-auto max-h-[400px] overflow-y-auto mb-8">
         {players.length === 0 ? (
           <div className="p-8 text-center text-slate-400">{copy.players.empty}</div>
         ) : (
@@ -323,6 +341,7 @@ export const PlayerListScreen: React.FC = () => {
                 <th className="p-3 w-1/4">名稱</th>
                 <th className="p-3 w-16">性別</th>
                 <th className="p-3 w-28">積分</th>
+                <th className="p-3 w-32" title="固定搭檔：兩人都在場邊時一定同隊上場">搭檔</th>
                 <th className="p-3 w-32 text-center">狀態</th>
                 <th className="p-3 text-right">操作</th>
               </tr>
@@ -343,6 +362,24 @@ export const PlayerListScreen: React.FC = () => {
                       onCommit={(mmr) => changeMMR(p.id, mmr)}
                       onInvalid={() => showMessage('輸入錯誤', MMR_RANGE_HINT, 'warning')}
                     />
+                  </td>
+                  <td className="p-3">
+                    <select
+                      aria-label={`${p.name} 的固定搭檔`}
+                      className="w-full max-w-[8rem] bg-white text-slate-900 border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      value={p.partnerId ?? ''}
+                      onChange={(e) => setPartner(p.id, e.target.value)}
+                    >
+                      <option value="">—</option>
+                      {players
+                        .filter((q) => q.id !== p.id)
+                        .map((q) => (
+                          <option key={q.id} value={q.id}>
+                            {q.name}
+                            {q.partnerId && q.partnerId !== p.id ? '（換掉原搭檔）' : ''}
+                          </option>
+                        ))}
+                    </select>
                   </td>
                   <td className="p-3 text-center">
                     <button
