@@ -20,8 +20,12 @@ export const createManualMatch = (players: [Player, Player, Player, Player]): Ma
 });
 
 /**
- * Turns a system suggestion into a group the admin owns (they edited or
- * pinned it): it gets a real id and joins the locked queue, keeping its
- * teams and mode.
+ * Turns a system suggestion into a group the admin owns (they fixed or
+ * edited it): it gets a real id and joins the queue, keeping its teams, its
+ * mode and - through the `turn` the lobby plan stamped on it - its place in
+ * the order.
  */
 export const lockSuggestion = (match: Match): Match => ({ ...match, id: generateUUID(), isManual: true });
+
+/** Put together by hand (手動分組), as opposed to a suggestion the admin fixed. */
+export const isHandMadeGroup = (match: Match): boolean => match.mode === MatchMode.MIXED;

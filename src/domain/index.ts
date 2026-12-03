@@ -19,3 +19,4 @@ export * from './pairHistory';
 export * from './partners';
 export * from './groupPicker';
 export * from './lobbyPlan';
+export * from './matchStart';

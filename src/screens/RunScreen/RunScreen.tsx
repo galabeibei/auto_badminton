@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { BarChart2, History, PlusCircle, SlidersHorizontal, Undo2, UserCog, Volume2, VolumeX } from 'lucide-react';
-import { getCourtsideStatuses, getMatchPlayerIds, RestPreference } from '../../domain';
+import { getCourtsideStatuses, getMatchPlayerIds, getMatchPlayers, plannedSequence, RestPreference } from '../../domain';
 import type { Match, MatchOutcome, QueueSlot } from '../../domain';
 import { Button } from '../../components/ui/Button';
 import { MessageModal } from '../../components/ui/MessageModal';
@@ -27,7 +27,7 @@ export const RunScreen: React.FC = () => {
   const { state, dispatch, undoLabel } = useAppState();
   const copy = useCopy();
   const lobby = useRunLobbyActions();
-  const { plan, now, vetoSuggestion } = useLobbyPlan();
+  const { plan, planInput, now, vetoSuggestion } = useLobbyPlan();
 
   const [selection, setSelection] = useState<QueueSlot | null>(null);
   const [actionSheetTarget, setActionSheetTarget] = useState<QueueSlot | null>(null);
@@ -43,17 +43,28 @@ export const RunScreen: React.FC = () => {
   const showMessage = (title: string, content: React.ReactNode, type: MessageType = 'info') =>
     setMessageData({ title, content, type });
 
-  // Every group on screen, locked or suggested, by id - edits need the whole match.
+  // Every group on screen, fixed or suggested, by id - edits need the whole match.
   const shownMatches = useMemo(
-    () => new Map([...plan.now, ...plan.upcoming].map((g) => [g.match.id, g.match] as const)),
+    () => new Map(plannedSequence(plan).map((g) => [g.match.id, g.match] as const)),
     [plan],
   );
+  const courtByPlayer = useMemo(() => {
+    const courts = new Map<string, number>();
+    state.activeMatches.forEach((m) =>
+      getMatchPlayers(m).forEach((p) => {
+        if (m.courtId) courts.set(p.id, m.courtId);
+      }),
+    );
+    return courts;
+  }, [state.activeMatches]);
   const findMatch = (id: string) => shownMatches.get(id) ?? state.queue.find((m) => m.id === id);
 
   const activePlayerIds = getMatchPlayerIds(state.activeMatches);
   const lockedPlayerIds = getMatchPlayerIds(state.queue);
   const suggestedPlayerIds = getMatchPlayerIds(
-    [...plan.now, ...plan.upcoming].filter((g) => g.source === 'suggested').map((g) => g.match),
+    plannedSequence(plan)
+      .filter((g) => g.source === 'suggested')
+      .map((g) => g.match),
   );
   const statuses = getCourtsideStatuses(plan, state.players, state.activeMatches, state.history, state.queue);
   const freeCourts = Math.max(0, state.courtCount - state.activeMatches.length);
@@ -125,6 +136,16 @@ export const RunScreen: React.FC = () => {
     }
   };
 
+  const handleMove = (matchId: string, direction: 'up' | 'down') => {
+    if (!lobby.moveLocked(planInput, matchId, direction)) {
+      showMessage(
+        '無法調整順序',
+        '照目前的狀況，這一組排不到別的順位：可能是有人還在場上，或是其他人湊不滿一組先上。',
+        'warning',
+      );
+    }
+  };
+
   const handleMatchOver = (match: Match, outcome: MatchOutcome) => {
     setResultModal(lobby.matchOver(match, outcome));
   };
@@ -153,7 +174,7 @@ export const RunScreen: React.FC = () => {
     onPlayerClick: handlePlayerClick,
     onPlayerLongPress: handlePlayerLongPress,
     onLock: lobby.lockSuggested,
-    onDelete: lobby.deleteManualMatch,
+    onRelease: lobby.releaseFixedGroup,
   };
 
   return (
@@ -259,7 +280,13 @@ export const RunScreen: React.FC = () => {
       />
 
       {freeCourts > 0 ? (
-        <NextUpPanel groups={plan.now} onGoToCourt={handleGoToCourt} onVeto={vetoSuggestion} {...groupProps} />
+        <NextUpPanel
+          groups={plan.now}
+          heldUpByFixedGroups={plan.upcoming.some((group) => group.source === 'locked')}
+          onGoToCourt={handleGoToCourt}
+          onVeto={vetoSuggestion}
+          {...groupProps}
+        />
       ) : (
         <p className="text-sm text-slate-400">{copy.lobby.noFreeCourt}</p>
       )}
@@ -267,8 +294,9 @@ export const RunScreen: React.FC = () => {
       <UpcomingPanel
         groups={plan.upcoming}
         now={now}
-        onMove={lobby.moveLocked}
-        lockedOrder={state.queue.map((m) => m.id)}
+        onMove={handleMove}
+        courtOf={(playerId) => courtByPlayer.get(playerId)}
+        hasReadyGroups={plan.now.length > 0}
         {...groupProps}
       />
 

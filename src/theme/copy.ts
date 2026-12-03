@@ -102,6 +102,11 @@ const CLASSIC_COPY = {
     upNext: '下一組上場',
     noFreeCourt: '場地都在使用中，空出來時這裡會顯示下一組。',
     lock: '鎖定',
+    locked: '已鎖定',
+    unlock: '解除鎖定',
+    preview: '預覽',
+    previewNote: '預覽會隨場上狀況變動；按「鎖定」可以固定這一組的人和順位。',
+    fixedWaiting: '鎖定的分組還在等選手下場，其他人湊不滿一組。可以等他們下場，或解除鎖定讓系統重新安排。',
     undo: '復原',
   },
   court: {
@@ -116,6 +121,7 @@ const CLASSIC_COPY = {
     goToCourt: '上場',
     goNow: '立即上場',
     recommended: '推薦上場',
+    onCourt: '場上',
   },
   waiting: {
     title: '候位',

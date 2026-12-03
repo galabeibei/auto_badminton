@@ -62,8 +62,14 @@ export const BEAM_BRANCH = 6;
 export const DEFAULT_MATCH_MINUTES = 15;
 /** Anyone courtside longer than this many average matches jumps to the front of the line. */
 export const MAX_WAIT_MATCHES = 2.5;
-/** How many upcoming groups the lobby previews beyond the ones that can start now. */
-export const FORECAST_GROUPS = 2;
+/**
+ * The lobby shows the next groups to go on, one per court up to this many
+ * (see `previewGroupCount`). Looking further ahead isn't worth showing: in
+ * simulated nights the third group ahead changed about a quarter of the time.
+ */
+export const MAX_PREVIEW_GROUPS = 3;
+/** The look-ahead stops after this many slots, however far a fixed group has been pushed back. */
+export const MAX_PLANNED_SLOTS = 8;
 
 /** Lowest / highest rating a human may type into a rating field. */
 export const MMR_MIN = 0;

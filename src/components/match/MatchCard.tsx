@@ -58,6 +58,10 @@ interface MatchCardProps {
   onPlayerClick: (teamId: 'team1' | 'team2', index: number) => void;
   /** Press-and-hold on a player - opens the modify/swap action menu for that slot. */
   onPlayerLongPress: (teamId: 'team1' | 'team2', index: number) => void;
+  /** A preview that may still change: drawn with a dashed outline. */
+  tentative?: boolean;
+  /** A short status to show beside a player's name, if any. */
+  playerTag?: (playerId: string) => string | undefined;
   /** Omitted for groups that can't take a court yet; `footer` is shown instead. */
   onGoToCourt?: () => void;
   /** Shown under the teams, e.g. when the group is expected to get a court. */
@@ -81,6 +85,8 @@ export const MatchCard: React.FC<MatchCardProps> = ({
   selection,
   onPlayerClick,
   onPlayerLongPress,
+  tentative = false,
+  playerTag,
   onGoToCourt,
   footer,
 }) => {
@@ -89,7 +95,9 @@ export const MatchCard: React.FC<MatchCardProps> = ({
 
   return (
     <div
-      className={`relative bg-white border rounded-xl p-4 shadow-sm flex flex-col gap-3 transition-all duration-300 ${classes.cardBorder}`}
+      className={`relative min-w-0 bg-white border rounded-xl p-4 shadow-sm flex flex-col gap-3 transition-all duration-300 ${classes.cardBorder} ${
+        tentative ? 'border-dashed' : ''
+      }`}
     >
       {isRecommended && (
         <div className="absolute -top-3 -right-3 bg-emerald-500 text-white text-xs font-bold px-3 py-1 rounded-full shadow flex items-center gap-1 animate-bounce">
@@ -97,13 +105,14 @@ export const MatchCard: React.FC<MatchCardProps> = ({
         </div>
       )}
 
-      <div className="flex justify-between items-center text-xs">
+      {/* On a narrow screen the controls wrap under the label rather than widen the card. */}
+      <div className="flex flex-wrap justify-between items-center gap-x-2 gap-y-1 text-xs">
         {plainLabel ? (
           <span className={`font-bold uppercase tracking-wider ${classes.labelText}`}>{headerLabel}</span>
         ) : (
           <span className={`font-bold px-2 py-0.5 rounded ${classes.labelText} ${classes.labelBg}`}>{headerLabel}</span>
         )}
-        {headerAction}
+        {headerAction && <div className="ml-auto">{headerAction}</div>}
       </div>
 
       <div className="flex items-center gap-3">
@@ -115,6 +124,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
               isSelected={selection?.matchId === match.id && selection?.teamId === 'team1' && selection?.index === idx}
               onClick={() => onPlayerClick('team1', idx)}
               onLongPress={() => onPlayerLongPress('team1', idx)}
+              tag={playerTag?.(p.id)}
             />
           ))}
         </div>
@@ -127,6 +137,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
               isSelected={selection?.matchId === match.id && selection?.teamId === 'team2' && selection?.index === idx}
               onClick={() => onPlayerClick('team2', idx)}
               onLongPress={() => onPlayerLongPress('team2', idx)}
+              tag={playerTag?.(p.id)}
             />
           ))}
         </div>

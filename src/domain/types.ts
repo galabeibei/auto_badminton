@@ -98,11 +98,18 @@ export interface Match {
   startTime?: number;
   endTime?: number;
   /**
-   * true = a group the admin fixed by hand (手動分組, or a suggestion they edited
-   * or locked); it waits in the queue and goes on before any suggestion.
+   * true = a group the admin fixed (手動分組, or a suggestion they edited or
+   * locked); it waits in the queue and the engine plans around it.
    * false/undefined = a system suggestion.
    */
   isManual?: boolean;
+  /**
+   * A fixed group's place in tonight's order: it should be the `turn`-th match
+   * to take a court, and never goes on ahead of that (see `lobbyPlan.ts`).
+   * Locking a previewed group stamps the place it was shown at. Unset means
+   * "as soon as its players and a court are free" (手動分組, 重排).
+   */
+  turn?: number;
   /**
    * The fair share handed out when this match took a court, so it can be taken
    * back exactly if the match is pulled off court unplayed (重排).

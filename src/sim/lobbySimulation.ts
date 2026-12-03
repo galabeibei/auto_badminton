@@ -1,18 +1,20 @@
 import {
-  accrueFairShare,
   applyMatchResult,
-  applyWaitTimeOnStart,
   createManualMatch,
+  findFreeCourt,
   Gender,
   getBackToBackIds,
   getMatchPlayerIds,
   getMatchPlayers,
+  groupKey,
+  lockSuggestion,
   MatchMode,
   MatchStatus,
   planLobby,
-  refreshMatchPlayers,
+  plannedSequence,
   RestPreference,
   setFixedPartner,
+  startMatch,
 } from '../domain';
 import type { Match, Player } from '../domain';
 import { appReducer } from '../state/appReducer';
@@ -23,9 +25,13 @@ import type { AppAction } from '../state/actions';
 /**
  * A club night in fast-forward: drives the real reducer and lobby plan the way
  * the Run screen does, with an admin who always sends the first "下一組" group
- * on as soon as a court frees. Match lengths vary (12-22 minutes) so courts
- * free up out of step, results follow the rating odds, and it's all seeded,
- * so a run is repeatable.
+ * on as soon as a court frees. Match lengths vary (12-22 minutes by default)
+ * so courts free up out of step, results follow the rating odds, and it's all
+ * seeded, so a run is repeatable.
+ *
+ * Like the lobby, each plan favours the groups that were on screen a moment
+ * ago, and the run records how often a previewed group is the one that ends
+ * up playing.
  *
  * Used by the tests to hold the engine to its fairness and quality numbers
  * (see docs/REDESIGN.md), and handy for trying out weight changes.
@@ -42,6 +48,10 @@ export interface SimulationConfig {
   manualEvery?: number;
   /** How many fixed-partner pairs to set up among the players. */
   fixedPairs?: number;
+  /** The admin fixes (鎖定) this many of the previewed groups as soon as they appear. */
+  lockPreviews?: number;
+  /** Shortest and longest match, in minutes (default 12-22). */
+  matchMinutes?: [number, number];
 }
 
 export interface SimulationResult {
@@ -60,6 +70,13 @@ export interface SimulationResult {
   manualExtraGames: number;
   /** Engine-picked matches that split up a fixed pair (should be 0). */
   fixedPairsSplit: number;
+  /** Groups shown as the very next one to go on while every court was busy... */
+  firstPreviews: number;
+  /** ...and how many of them were the four who then went on. */
+  firstPreviewsKept: number;
+  /** The same for the group shown as second in line. */
+  secondPreviews: number;
+  secondPreviewsKept: number;
 }
 
 const mulberry32 = (seed: number) => () => {
@@ -116,23 +133,37 @@ export const simulateLobby = (config: SimulationConfig): SimulationResult => {
     state = appReducer(state, action);
   };
 
+  const [shortest, longest] = config.matchMinutes ?? [12, 22];
+  const keyOf = (match: Match) => groupKey(getMatchPlayers(match).map((p) => p.id));
+  /** Composed by the engine (as opposed to a hand-made 手動分組), whether or not it was then fixed. */
+  const byEngine = (match: Match) => match.mode !== MatchMode.MIXED;
+
   const endsAt = new Map<string, number>();
   const manualJoiners = new Set<string>();
+  // previews.get(n)[k]: the four who were shown, k starts ahead, as the n-th match of the night.
+  const previews = new Map<number, string[]>();
+  const previewsShown = [0, 0, 0];
+  const previewsKept = [0, 0, 0];
+  let shown = new Set<string>();
   const gaps: number[] = [];
   let idleMs = 0;
   let backToBack = 0;
   let fixedPairsSplit = 0;
   let finished = 0;
 
-  const startMatch = (match: Match) => {
-    const usedCourts = new Set(state.activeMatches.map((m) => m.courtId));
-    let courtId = 1;
-    while (usedCourts.has(courtId)) courtId++;
+  const sendOn = (match: Match) => {
+    const courtId = findFreeCourt(state.activeMatches, state.courtCount);
+    if (courtId === null) return;
+
+    previews.get(state.matchCounter + 1)?.forEach((expected, ahead) => {
+      previewsShown[ahead]++;
+      if (expected === keyOf(match)) previewsKept[ahead]++;
+    });
 
     backToBack += getMatchPlayers(match).filter((p) =>
       getBackToBackIds(state.players, [...state.history, ...state.activeMatches]).has(p.id),
     ).length;
-    if (!match.isManual) {
+    if (byEngine(match)) {
       const average = (ps: Player[]) => ps.reduce((sum, p) => sum + p.mmr, 0) / ps.length;
       gaps.push(Math.abs(average(match.team1.players) - average(match.team2.players)));
       [match.team1, match.team2].forEach((team) =>
@@ -142,24 +173,41 @@ export const simulateLobby = (config: SimulationConfig): SimulationResult => {
       );
     }
 
-    const waited = applyWaitTimeOnStart(state.players, match, now, state.sessionStartTime);
-    const { players: updatedPlayers, accrual } = accrueFairShare(waited);
-    const fresh: Match = {
-      ...refreshMatchPlayers(match, updatedPlayers),
-      status: MatchStatus.PLAYING,
-      courtId,
-      startTime: now,
-      shareAccrual: accrual,
-    };
-    dispatch({ type: 'MATCH_STARTED', match: fresh, updatedPlayers });
-    endsAt.set(fresh.id, now + (12 + random() * 10) * MINUTE);
+    const started = startMatch(state.players, match, courtId, now, state.sessionStartTime);
+    dispatch({ type: 'MATCH_STARTED', match: started.match, updatedPlayers: started.players });
+    endsAt.set(started.match.id, now + (shortest + random() * (longest - shortest)) * MINUTE);
+  };
+
+  /** The plan the lobby would be showing right now. */
+  const currentPlan = () => {
+    const plan = planLobby({ ...state, now, stableKeys: shown });
+    shown = new Set(
+      plannedSequence(plan)
+        .filter((group) => group.source === 'suggested')
+        .map((group) => keyOf(group.match)),
+    );
+    return plan;
   };
 
   const fillCourts = () => {
-    while (state.activeMatches.length < state.courtCount) {
-      const plan = planLobby({ ...state, now, forecastGroups: 0 });
-      if (plan.now.length === 0) return;
-      startMatch(plan.now[0].match);
+    let plan = currentPlan();
+    while (plan.now.length > 0) {
+      sendOn(plan.now[0].match);
+      plan = currentPlan();
+    }
+
+    // Nothing more can start, so what is on screen now is what people plan around.
+    plan.upcoming.forEach((group) => {
+      const ahead = group.turn - state.matchCounter;
+      if (ahead > 2) return;
+      const row = previews.get(group.turn) ?? [];
+      row[ahead] = keyOf(group.match);
+      previews.set(group.turn, row);
+    });
+
+    const toFix = plan.upcoming.slice(0, config.lockPreviews ?? 0).filter((group) => group.source === 'suggested');
+    if (toFix.length > 0) {
+      dispatch({ type: 'QUEUE_UPDATED', queue: [...state.queue, ...toFix.map((group) => lockSuggestion(group.match))] });
     }
   };
 
@@ -227,6 +275,10 @@ export const simulateLobby = (config: SimulationConfig): SimulationResult => {
     backToBackStarts: backToBack,
     manualExtraGames: joined.length && others.length ? mean(joined) - mean(others) : 0,
     fixedPairsSplit,
+    firstPreviews: previewsShown[1],
+    firstPreviewsKept: previewsKept[1],
+    secondPreviews: previewsShown[2],
+    secondPreviewsKept: previewsKept[2],
   };
 };
 

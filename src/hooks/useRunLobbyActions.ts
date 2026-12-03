@@ -1,19 +1,28 @@
 import { useCallback } from 'react';
 import {
-  accrueFairShare,
   applyMatchResult,
-  applyWaitTimeOnStart,
   checkPlayerConflict,
   createManualMatch,
+  findFreeCourt,
   lockSuggestion,
+  moveFixedGroup,
   processNoScoreMatch,
-  refreshMatchPlayers,
   replacePlayerInMatch,
   revertFairShare,
   revertWaitTimeOnRequeue,
+  startMatch,
   swapPlayersInQueue,
 } from '../domain';
-import type { Match, MatchOutcome, MatchResultChange, Player, QueueSlot, ReplaceOutcome, SwapOutcome } from '../domain';
+import type {
+  LobbyPlanInput,
+  Match,
+  MatchOutcome,
+  MatchResultChange,
+  Player,
+  QueueSlot,
+  ReplaceOutcome,
+  SwapOutcome,
+} from '../domain';
 import { MatchStatus } from '../domain';
 import { useAppState } from './useAppState';
 import { useMatchAnnouncer } from './useMatchAnnouncer';
@@ -33,8 +42,8 @@ export interface MatchResultSummary {
 /**
  * Every lobby action. System suggestions are not stored anywhere (the lobby
  * plan recomputes them), so actions that touch one take the suggestion
- * itself: starting it sends it straight to a court, and editing it first
- * turns it into a locked group the admin owns.
+ * itself: starting it sends it straight to a court, and locking or editing
+ * it turns it into a fixed group that keeps the place it was planned at.
  */
 export const useRunLobbyActions = () => {
   const { state, dispatch } = useAppState();
@@ -42,35 +51,17 @@ export const useRunLobbyActions = () => {
 
   const goToCourt = useCallback(
     (match: Match): GoToCourtResult => {
-      const usedCourts = new Set(state.activeMatches.map((m) => m.courtId));
-      let availableCourt = -1;
-      for (let i = 1; i <= state.courtCount; i++) {
-        if (!usedCourts.has(i)) {
-          availableCourt = i;
-          break;
-        }
-      }
-      if (availableCourt === -1) return { ok: false, reason: 'NO_COURT' };
+      const courtId = findFreeCourt(state.activeMatches, state.courtCount);
+      if (courtId === null) return { ok: false, reason: 'NO_COURT' };
 
       const conflicts = checkPlayerConflict(match, state.activeMatches);
       if (conflicts.length > 0) {
         return { ok: false, reason: 'CONFLICT', conflictingPlayerIds: conflicts };
       }
 
-      const now = Date.now();
-      const waited = applyWaitTimeOnStart(state.players, match, now, state.sessionStartTime);
-      const { players: updatedPlayers, accrual } = accrueFairShare(waited);
-
-      const freshMatch: Match = {
-        ...refreshMatchPlayers(match, updatedPlayers),
-        status: MatchStatus.PLAYING,
-        courtId: availableCourt,
-        startTime: now,
-        shareAccrual: accrual,
-      };
-
-      announceMatch(freshMatch);
-      dispatch({ type: 'MATCH_STARTED', match: freshMatch, updatedPlayers });
+      const started = startMatch(state.players, match, courtId, Date.now(), state.sessionStartTime);
+      announceMatch(started.match);
+      dispatch({ type: 'MATCH_STARTED', match: started.match, updatedPlayers: started.players });
       return { ok: true };
     },
     [state.activeMatches, state.courtCount, state.players, state.sessionStartTime, dispatch, announceMatch],
@@ -108,7 +99,7 @@ export const useRunLobbyActions = () => {
     [state.players, dispatch],
   );
 
-  /** 重排: the match comes off court unplayed and waits at the front of the locked groups. */
+  /** 重排: the match comes off court unplayed and goes back on as soon as its players and a court are free. */
   const returnToQueue = useCallback(
     (match: Match) => {
       const queuedMatch: Match = {
@@ -119,6 +110,7 @@ export const useRunLobbyActions = () => {
         endTime: undefined,
         seq: 0,
         isManual: true,
+        turn: undefined,
         shareAccrual: undefined,
       };
       // They never played, so the wait credited when they went on and the
@@ -143,27 +135,34 @@ export const useRunLobbyActions = () => {
     [state.players, state.queue, dispatch],
   );
 
-  const deleteManualMatch = useCallback(
+  /**
+   * Takes a fixed group out of the queue: a hand-made group is gone, and a
+   * fixed suggestion hands its place back to the engine (解除鎖定).
+   */
+  const releaseFixedGroup = useCallback(
     (matchId: string) => {
       dispatch({ type: 'QUEUE_UPDATED', queue: state.queue.filter((m) => m.id !== matchId) });
     },
     [state.queue, dispatch],
   );
 
-  /** Moves a locked group up or down the order they take courts in. */
+  /**
+   * Moves a fixed group one place earlier or later in the planned order
+   * (`planInput` is what the lobby's plan was computed from). Returns false
+   * when the move would change nothing - e.g. the group is only where it is
+   * because its players are still on court.
+   */
   const moveLocked = useCallback(
-    (matchId: string, direction: 'up' | 'down') => {
-      const index = state.queue.findIndex((m) => m.id === matchId);
-      const target = direction === 'up' ? index - 1 : index + 1;
-      if (index === -1 || target < 0 || target >= state.queue.length) return;
-      const queue = [...state.queue];
-      [queue[index], queue[target]] = [queue[target], queue[index]];
+    (planInput: LobbyPlanInput, matchId: string, direction: 'up' | 'down'): boolean => {
+      const queue = moveFixedGroup(planInput, matchId, direction);
+      if (queue === planInput.queue) return false;
       dispatch({ type: 'QUEUE_UPDATED', queue });
+      return true;
     },
-    [state.queue, dispatch],
+    [dispatch],
   );
 
-  /** Pins a suggestion: it becomes a locked group and keeps its place in line. */
+  /** 鎖定: the suggestion becomes a fixed group, keeping the place in the order it was shown at. */
   const lockSuggested = useCallback(
     (match: Match) => {
       dispatch({ type: 'QUEUE_UPDATED', queue: [...state.queue, lockSuggestion(match)] });
@@ -238,7 +237,7 @@ export const useRunLobbyActions = () => {
     confirmNoScore,
     returnToQueue,
     addManualMatch,
-    deleteManualMatch,
+    releaseFixedGroup,
     moveLocked,
     lockSuggested,
     trySwapPlayers,
