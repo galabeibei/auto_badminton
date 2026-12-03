@@ -37,12 +37,13 @@ src/
 │   ├── elo.ts                  #   calculateNewMMR
 │   ├── ledger.ts               #   公平帳本：應得場次的累積／退回、欠場、剛下場判斷
 │   ├── groupPicker.ts          #   場地空出時挑人：候選人排序、成本計算、多面場一起排（beam search）
-│   ├── lobbyPlan.ts            #   大廳要顯示的內容：每面空場的下一組、預告與預估時間、候位狀態
+│   ├── lobbyPlan.ts            #   大廳要顯示的內容：能上場的組、往前推演的預覽、鎖定分組的順位、候位狀態
+│   ├── matchStart.ts           #   一組上場那一刻要做的事（等待時間、應得場次、場地、給建議一個正式 id）
 │   ├── pairHistory.ts          #   誰跟誰見過面（越久以前越不算）、每人打過的相近／平衡場數
 │   ├── partners.ts             #   固定搭檔的設定與解除（雙向、一對一）
 │   ├── matchResult.ts          #   applyMatchResult / processNoScoreMatch
 │   ├── matchValidation.ts      #   isValidSwap / checkPlayerConflict
-│   ├── pairing.ts              #   createManualMatch、lockSuggestion（建議變成鎖定的分組）
+│   ├── pairing.ts              #   createManualMatch、lockSuggestion（建議變成鎖定的分組，保留順位）
 │   ├── tiebreak.ts             #   同分同等待時的公平排序（不用積分決勝負，每場重洗）
 │   ├── waitTime.ts             #   上場時的等待時間累計，以及「重排」退回時把那段等待還回去
 │   ├── queueValidation.ts      #   有人休息或被移除時，丟掉含有他的鎖定分組
@@ -66,7 +67,7 @@ src/
 ├── hooks/                       # 連接 domain 純函式與 React 生命週期的橋樑
 │   ├── useAppState.ts            #   讀取/dispatch context 的小 hook
 │   ├── useRunLobbyActions.ts     #   比賽大廳操作（上場、結算、重排、手動分組、鎖定、交換、修改、復原）
-│   ├── useLobbyPlan.ts           #   即時算出大廳的計畫，每 30 秒更新時間；處理「換一組」與畫面穩定
+│   ├── useLobbyPlan.ts           #   即時算出大廳的計畫（含預覽），每 30 秒更新時間；處理「換一組」與畫面穩定
 │   ├── useMatchAnnouncer.ts      #   語音報名開關與播放（底層呼叫 lib/speech.ts）
 │   ├── usePersistedAppState.ts   #   進站時偵測 localStorage 舊存檔、詢問是否回復、debounce 自動存檔
 │   ├── useTheme.ts               #   讀取目前主題 / 切換主題
@@ -101,7 +102,7 @@ src/
 │   ├── PlayerListScreen.tsx
 │   ├── RunScreen/
 │   │   ├── RunScreen.tsx         #   比賽大廳：Header（含復原）、場地格、Modal 群、選取／交換／修改
-│   │   └── GroupPanels.tsx       #   「下一組上場」與「預排上場順序」兩個區塊
+│   │   └── GroupPanels.tsx       #   「下一組上場」與「預排上場順序」（預覽／已鎖定）兩個區塊
 │   └── StatsScreen.tsx
 │
 ├── sim/                         # 模擬一整晚（真正的 reducer + 引擎），測試用來鎖住公平與品質指標
@@ -115,7 +116,8 @@ src/
 舊版把比賽大廳拆成「共用外殼 + 輔助／自動兩個策略面板與引擎」。新版只有一套引擎（[REDESIGN.md](./REDESIGN.md) 第 4 節）：
 
 - 系統建議**不存進 state**。`useLobbyPlan` 每次 state 變動（以及每 30 秒）呼叫 `domain/lobbyPlan.ts` 的 `planLobby`，
-  從目前場邊的人算出「每面空場的下一組」與預告；state 裡的 `queue` 只放管理員鎖定的分組。
+  算出「每面空場的下一組」，再往前推演出接下來幾組的預覽（REDESIGN 4.7）；state 裡的 `queue` 只放管理員鎖定的分組，
+  每一組記著自己的順位 `turn`（REDESIGN 4.8）。
 - 動到建議的操作（上場、修改、交換、鎖定）都直接拿建議的比賽物件：上場就直接送上場地，修改或交換就先變成鎖定的分組。
 - 公平帳本（`Player.fairShare`）在上場的那一刻由 `accrueFairShare` 算好再 dispatch，reducer 仍然只搬移已算好的資料。
 
