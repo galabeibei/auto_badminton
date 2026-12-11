@@ -37,6 +37,19 @@ describe('simulated club nights', () => {
 
   it('breaks up the same four when 12 players share 2 courts', () => {
     expect(night(12).repeatPartnerships).toBeLessThanOrEqual(9);
+    // Not just by swapping the teams round: the very same four rarely meet again.
+    // (When facing someone counted for little, this was 7-8 a night.)
+    expect(night(12).sameFourAgain).toBeLessThanOrEqual(4);
+  });
+
+  // Everyone plays 8 / about 7 / 6 matches. When facing someone counted for
+  // little, each player shared 5.7 / 4.2 / 3.4 of them with the same person.
+  it.each([
+    [12, 5.1],
+    [14, 4],
+    [16, 3.2],
+  ])('%i players: nobody keeps sharing a court with the same person (at most %f matches on average)', (players, most) => {
+    expect(night(players).mostSharedMatches).toBeLessThanOrEqual(most);
   });
 
   it('trades rest for variety in the direction the club chose', () => {
@@ -95,13 +108,18 @@ describe('previews of the next groups', () => {
     gamesSpread: result.gamesSpread,
     longestWaitMinutes: result.longestWaitMinutes,
     idleCourtMinutes: result.idleCourtMinutes,
-    averageTeamGap: result.averageTeamGap,
-    repeatPartnerships: result.repeatPartnerships,
     backToBackStarts: result.backToBackStarts,
   });
 
   it.each([14, 16])('%i players: fixing the next group changes nothing - it was going to play anyway', (players) => {
-    expect(outcome(night(players, { lockPreviews: 1 }))).toEqual(outcome(night(players)));
+    const fixed = night(players, { lockPreviews: 1 });
+    const free = night(players);
+    expect(outcome(fixed)).toEqual(outcome(free));
+    // A fixed group keeps the teams it was shown with; left alone, the same four
+    // are split again with the ratings of the moment, and once in a while (when a
+    // result has just come in) that comes out the other way round.
+    expect(Math.abs(fixed.averageTeamGap - free.averageTeamGap)).toBeLessThan(1);
+    expect(Math.abs(fixed.repeatPartnerships - free.repeatPartnerships)).toBeLessThanOrEqual(0.25);
   });
 
   it.each([

@@ -13,8 +13,17 @@ export const K_FACTOR = 32;
 
 /** Per prior time (decayed, see `pairHistory.ts`) two players in a group were team-mates. */
 export const WEIGHT_PARTNER_HISTORY = 500;
-/** Per prior time (decayed) two players in a group were opponents. */
-export const WEIGHT_OPPONENT_HISTORY = 100;
+/**
+ * Per prior time (decayed) two players in a group were opponents. Sharing a
+ * court again is a repeat on either side of the net. At 100 the engine kept
+ * bringing the same people back together and only swapped the teams round
+ * (last match's opponents became this match's partners), so people saw the
+ * same faces all evening: with 12 players on 2 courts the very same four met
+ * again in 7 of a night's 24 matches; at 300, in 2-3. The price is a few more
+ * back-to-back starts when the roster is exactly (courts + 1) x 4
+ * (see docs/REDESIGN.md, section 7).
+ */
+export const WEIGHT_OPPONENT_HISTORY = 300;
 
 /**
  * Per game a picked player is owed less than the most-owed player in the

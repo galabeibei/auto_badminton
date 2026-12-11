@@ -34,7 +34,8 @@ import type { Match, Player } from './types';
  *
  *   fairness   - picking someone who is owed fewer games than the anchor
  *   rest       - sending someone straight back on (weight set by RestPreference)
- *   variety    - pairs who already met tonight (decayed, see `pairHistory.ts`)
+ *   variety    - pairs who already shared a court tonight, as partners or
+ *                opponents (decayed, see `pairHistory.ts`)
  *   balance    - the two teams' predicted win probability away from 50/50
  *   mode       - rating spread inside the group, as Similar/Balanced/Mixed want
  *

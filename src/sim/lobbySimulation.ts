@@ -64,6 +64,14 @@ export interface SimulationResult {
   averageTeamGap: number;
   /** Sum over pairs of players of (times they partnered - 1). */
   repeatPartnerships: number;
+  /**
+   * Variety, as people feel it: for each player, the number of matches they
+   * shared a court (as partners or opponents) with the one person they met
+   * most, averaged over the roster. Fixed partners don't count.
+   */
+  mostSharedMatches: number;
+  /** Matches whose four players had all been on court together before tonight. */
+  sameFourAgain: number;
   /** Times someone went straight back on court without sitting out a match. */
   backToBackStarts: number;
   /** Average games of players who were in a manual group, minus everyone else's. */
@@ -266,12 +274,31 @@ export const simulateLobby = (config: SimulationConfig): SimulationResult => {
     }),
   );
 
+  const mostShared = state.players.map((p) =>
+    Math.max(
+      0,
+      ...state.players
+        .filter((q) => q.id !== p.id && q.id !== p.partnerId)
+        .map((q) => (p.partners[q.id] ?? 0) + (p.opponents[q.id] ?? 0)),
+    ),
+  );
+  const foursSeen = new Set<string>();
+  let sameFourAgain = 0;
+  [...state.history]
+    .sort((a, b) => a.seq - b.seq)
+    .forEach((match) => {
+      if (foursSeen.has(keyOf(match))) sameFourAgain++;
+      foursSeen.add(keyOf(match));
+    });
+
   return {
     gamesSpread: Math.max(...allGames) - Math.min(...allGames),
     longestWaitMinutes: Math.max(...state.players.map((p) => p.maxWaitTime)) / MINUTE,
     idleCourtMinutes: idleMs / MINUTE,
     averageTeamGap: mean(gaps),
     repeatPartnerships,
+    mostSharedMatches: mean(mostShared),
+    sameFourAgain,
     backToBackStarts: backToBack,
     manualExtraGames: joined.length && others.length ? mean(joined) - mean(others) : 0,
     fixedPairsSplit,

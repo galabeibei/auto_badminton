@@ -139,6 +139,25 @@ describe('pickGroups', () => {
     expect(aTeam.players.map((p) => p.id)).not.toContain('p1');
   });
 
+  it("doesn't bring last match's opponents back on court with the teams just swapped round", () => {
+    // a0 owes the most, so they anchor the group. Last match they partnered a1
+    // against a2 and a3, who owe a little more than four newcomers and stand
+    // ahead of them in line - so taking a2 or a3 again would be the cheaper
+    // group, if facing someone counted for little.
+    const last = Array.from({ length: 4 }, (_, i) =>
+      makeTestPlayer({ id: `a${i}`, mmr: 1200, matchesPlayed: 1, fairShare: i === 0 ? 2 : 1.5, lastMatchEndTime: NOW - 600_000 }),
+    );
+    const newcomers = Array.from({ length: 4 }, (_, i) => makeTestPlayer({ id: `n${i}`, mmr: 1200, fairShare: 0.4 }));
+    const onCourt = Array.from({ length: 4 }, (_, i) => makeTestPlayer({ id: `q${i}`, mmr: 1200, matchesPlayed: 1, fairShare: 1 }));
+    const history = [makeTestMatch({ id: 'h1', players: last, startTime: NOW - 1_500_000, endTime: NOW - 600_000 })];
+    // Started after last match ended, so a0-a3 have sat one out and aren't going straight back on.
+    const court = makeTestMatch({ id: 'c1', players: onCourt, status: MatchStatus.PLAYING, startTime: NOW - 500_000 });
+
+    const match = pickOne(input({ players: [...last, ...newcomers, ...onCourt], history, activeMatches: [court] }));
+    // a0 and three newcomers: nobody from last match's court.
+    expect(idsOf(match).filter((id) => id.startsWith('a'))).toEqual(['a0']);
+  });
+
   it('skips a group the admin turned down with 換一組', () => {
     const players = roster(6);
     const first = pickOne(input({ players }));

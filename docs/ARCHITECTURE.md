@@ -182,7 +182,7 @@ Header 右側的「主題」按鈕可切換 11 種主題（經典預設在最前
 src/domain/**/*.test.ts     # 每個 domain 檔案對應一份測試，覆蓋 SPEC 第 10 節列出的情境 + D1/D2 新行為
 src/state/appReducer.test.ts# 針對每個 action 測試狀態轉換（新增/刪除選手、開始/結束比賽、佇列變化…）
 src/state/persistence.test.ts # localStorage 存/讀/版本不符時的降級行為（用 jsdom 內建 localStorage mock）
-src/sim/lobbySimulation.test.ts # 模擬多個晚上，鎖住場次差、等待、兩隊實力、連續上場、固定搭檔等指標（REDESIGN 第 7 節）
+src/sim/lobbySimulation.test.ts # 模擬多個晚上，鎖住場次差、等待、兩隊實力、連續上場、同場重複、固定搭檔等指標（REDESIGN 第 7 節）
 src/screens/**/*.test.tsx   # 用 Testing Library 針對關鍵互動流程做「黑箱」測試：
                              #   - PlayerListScreen：新增/匯入/切換休息、CSV 錯誤訊息顯示
                              #   - RunScreen：把系統建議送上場、比賽結束跳結果視窗、交換球員成功/失敗
