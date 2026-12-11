@@ -6,10 +6,10 @@
 
 ## 線上試用
 
-- 👉 正式版：**<https://galabeibei.github.io/auto_badminton/>**（目前是舊版）
-- 🧪 新版試用：**<https://galabeibei.github.io/auto_badminton/beta/>**
+- 👉 正式版：**<https://galabeibei.github.io/auto_badminton/>**
+- 🧪 試用版：**<https://galabeibei.github.io/auto_badminton/beta/>**（試用中的改動，目前是「加強換組」：當過對手也算重複，比較不會整晚跟同一批人同場）
 
-不用安裝、不用註冊，手機或電腦開啟即可使用。兩個版本的標題列都有連結可以互相切換；新版的設計說明見 [`docs/REDESIGN.md`](./docs/REDESIGN.md)。
+不用安裝、不用註冊，手機或電腦開啟即可使用。正式版標題列的「試用新版」可以進到試用版，試用版有 Beta 標示和「回到正式版」；兩邊共用同一份存檔，同一晚可以中途切換。舊版（`classic` 分支）已於 2026-12-11 下架；新版的設計說明見 [`docs/REDESIGN.md`](./docs/REDESIGN.md)。
 
 > 這是原始 [`badminton/`](../) 專案的重寫版本。完整的功能規格與架構設計說明請見 [`docs/SPEC.md`](./docs/SPEC.md) 與 [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md)。
 
@@ -28,7 +28,7 @@
 - 順位在條件相同時不以積分決定（不會固定晾著積分最低的人），而是每場重新輪替
 - 手動分組、點選／長按交換或修改選手、系統建議「換一組」與「鎖定」，鎖定的分組可以調整上場順序
 - 選手積分可隨時在名單中修改，之後的建議直接依新積分計算
-- 從舊版切過來時，首頁可以帶入舊版進行中的名單和紀錄；名單頁的「複製名單」可以貼回舊版
+- 瀏覽器裡還有舊版的存檔時，首頁可以帶入舊版進行中的名單和紀錄；名單頁的「複製名單」可以貼到其他裝置的「批量匯入」
 - 語音報名上場（瀏覽器原生 Text-to-Speech）
 - 完整的積分升降、勝率、等待時間、同隊/對戰次數統計，以及比賽歷史紀錄
 - 瀏覽器重新整理不會遺失資料（自動存檔於 localStorage，重新載入時可選擇回復）
@@ -64,7 +64,7 @@ src/
 
 ## 部署到 GitHub Pages
 
-本專案已內建 [`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml)，設定完成後每次 push 到 `main` 分支會自動建置並部署。新版試用期間，同一個網站同時放兩個版本：`classic` 分支（舊版）在原網址、`main`（新版）在 `/beta/`；之後換預設、下架舊版的步驟見 [`docs/REDESIGN.md`](./docs/REDESIGN.md) 第 8 節。
+本專案已內建 [`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml)，設定完成後每次 push 到 `main` 分支會自動建置並部署。同一個網站放兩個版本：`main` 在原網址，試用中的分支（`deploy.yml` 的 `TRIAL_BRANCH`，目前是 `more-variety`）在 `/beta/`；push 到試用分支也會自動重新部署。轉正、換下一個試用分支的做法見 [`docs/REDESIGN.md`](./docs/REDESIGN.md) 第 8 節。
 
 1. Fork 或建立你自己的 GitHub repository，把這個資料夾（`badminton_match/`）的內容放到 repo 根目錄。
 2. 到該 repo 的 **Settings → Pages**，「Build and deployment」的 Source 選擇 **GitHub Actions**。

@@ -86,7 +86,7 @@ export const PlayerListScreen: React.FC = () => {
 
   const handleCopyRoster = async () => {
     setMessageData(
-      await copyRoster(players, '已複製名單（姓名、性別、積分）。要回到舊版時，在舊版的「批量匯入」貼上即可。'),
+      await copyRoster(players, '已複製名單（姓名、性別、積分）。在其他手機或電腦的「批量匯入選手 → 文字貼上」貼上，就能帶入同一份名單。'),
     );
   };
 

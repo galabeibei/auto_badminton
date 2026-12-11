@@ -14,86 +14,76 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
-# Two editions share the site while the redesigned matchmaker is on trial
-# (see docs/REDESIGN.md, "Rollout"):
+# The site (see docs/REDESIGN.md, section 8):
 #
-#   phase 1 (now)   site root = classic branch   /beta/    = main (new edition)
-#   phase 2         site root = main             /classic/ = classic branch
-#                   (set ROOT_EDITION: main and SUB_PATH: classic below;
-#                    /beta/ then redirects to the root)
-#   phase 3         drop the classic checkout/build and redirect /classic/
+#   site root   = main            the edition everyone uses (正式版)
+#   /beta/      = TRIAL_BRANCH    a change on trial before it goes into main
 #
-# Only pushes to main redeploy. After changing the classic branch, run this
-# workflow by hand: Actions -> Deploy to GitHub Pages -> Run workflow.
+# Each build is told where the other one is, so their headers link to each
+# other: the root shows 「試用新版」, the trial a Beta badge and 「回到正式版」.
+# With TRIAL_BRANCH empty only main is published, and /beta/ sends old
+# bookmarks to the root.
+#
+# GitHub Pages only accepts deployments from main, so this workflow always
+# runs on main; a push to the trial branch starts it through
+# trial-redeploy.yml (keep the branch name there in step with TRIAL_BRANCH).
+#
+# The classic edition (classic branch) was retired on 2026-12-11.
 env:
-  ROOT_EDITION: classic
-  SUB_PATH: beta
+  TRIAL_BRANCH: more-variety
+  TRIAL_PATH: beta
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout main (new edition)
+      - name: Checkout main
         uses: actions/checkout@v4
         with:
           path: main
 
-      - name: Checkout classic edition
+      - name: Checkout the trial branch
+        if: env.TRIAL_BRANCH != ''
         uses: actions/checkout@v4
         with:
-          ref: classic
-          path: classic
+          ref: ${{ env.TRIAL_BRANCH }}
+          path: trial
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
-          cache-dependency-path: |
-            main/package-lock.json
-            classic/package-lock.json
+          cache-dependency-path: main/package-lock.json
 
-      - name: Decide where each edition is published
-        run: |
-          if [ "$ROOT_EDITION" = classic ]; then
-            {
-              echo "CLASSIC_DIR=site"
-              echo "MAIN_DIR=site/$SUB_PATH"
-              echo "CLASSIC_SWITCH_URL=./$SUB_PATH/"
-              echo "MAIN_SWITCH_URL=../"
-              echo "MAIN_BETA=true"
-            } >> "$GITHUB_ENV"
-          else
-            {
-              echo "MAIN_DIR=site"
-              echo "CLASSIC_DIR=site/$SUB_PATH"
-              echo "MAIN_SWITCH_URL=./$SUB_PATH/"
-              echo "CLASSIC_SWITCH_URL=../"
-              echo "MAIN_BETA="
-            } >> "$GITHUB_ENV"
-          fi
-
-      - name: Build new edition (main)
+      - name: Build main (site root)
         working-directory: main
         run: |
           npm ci
           npm test
-          VITE_SWITCH_URL="$MAIN_SWITCH_URL" VITE_BETA="$MAIN_BETA" npm run build
+          if [ -n "$TRIAL_BRANCH" ]; then
+            export VITE_SWITCH_URL="./$TRIAL_PATH/" VITE_SWITCH_LABEL="試用新版"
+          fi
+          npm run build
 
-      - name: Build classic edition
-        working-directory: classic
+      - name: Build the trial branch
+        if: env.TRIAL_BRANCH != ''
+        working-directory: trial
         run: |
           npm ci
           npm test
-          VITE_SWITCH_URL="$CLASSIC_SWITCH_URL" npm run build
+          VITE_SWITCH_URL="../" VITE_SWITCH_LABEL="回到正式版" VITE_BETA=true npm run build
 
       - name: Assemble site
         run: |
-          mkdir -p "$MAIN_DIR" "$CLASSIC_DIR"
-          cp -r main/dist/. "$MAIN_DIR"/
-          cp -r classic/dist/. "$CLASSIC_DIR"/
-          if [ "$ROOT_EDITION" = main ] && [ "$SUB_PATH" != beta ]; then
-            # Old /beta/ bookmarks land on the new edition, now at the root.
+          mkdir -p site
+          cp -r main/dist/. site/
+          if [ -n "$TRIAL_BRANCH" ]; then
+            mkdir -p "site/$TRIAL_PATH"
+            cp -r trial/dist/. "site/$TRIAL_PATH"/
+          fi
+          if [ -z "$TRIAL_BRANCH" ] || [ "$TRIAL_PATH" != beta ]; then
+            # /beta/ used to be the new edition's address: send those bookmarks to the root.
             mkdir -p site/beta
             printf '%s\n' '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=../"><title>羽中遨翔</title><a href="../">羽中遨翔</a>' > site/beta/index.html
           fi

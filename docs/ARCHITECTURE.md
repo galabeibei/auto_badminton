@@ -87,7 +87,7 @@ src/
 │   └── formatRelationStats.ts    #   同隊/對戰次數的顯示字串格式化
 │
 ├── components/
-│   ├── ui/                      # 通用、無業務邏輯的原子元件（Button/Input/Modal/ConfirmModal/ScrollPicker...、新舊版切換連結 Edition）
+│   ├── ui/                      # 通用、無業務邏輯的原子元件（Button/Input/Modal/ConfirmModal/ScrollPicker...、正式版／試用版切換連結 Edition）
 │   ├── player/                  # PlayerIcon、PlayerSelectModal、PlayerMmrInput（名單內可改積分的欄位）
 │   ├── match/                   # MatchCard（分組卡片）、CourtCard、CourtGrid、WaitingList（候位：已打場數、剛下場、等搭檔、預估時間）
 │   ├── stats/                   # PlayerStatsTable、MatchHistoryList（Run 頁 Modal 與結算頁共用）
@@ -195,7 +195,7 @@ src/screens/**/*.test.tsx   # 用 Testing Library 針對關鍵互動流程做「
 ## 5. 部署（GitHub Pages）
 
 - `vite.config.ts` 保留 `base: './'`（相對路徑），讓專案不論放在 `username.github.io/repo-name/` 哪個路徑下都能正確載入資源。
-- `.github/workflows/deploy.yml`：push 到 `main` → 同時 checkout `main`（新版）與 `classic`（舊版）→ 各自 `npm ci` → `npm test` → `npm run build` → 組成一個網站（試用期：舊版在根目錄、新版在 `/beta/`）→ 用 `actions/upload-pages-artifact` + `actions/deploy-pages` 部署。切換階段的方式見 [REDESIGN.md](./REDESIGN.md) 第 8 節。
+- `.github/workflows/deploy.yml`：push 到 `main`（或 push 到試用分支，經 `trial-redeploy.yml` 觸發）→ 同時 checkout `main`（正式版）與試用分支 → 各自 `npm ci` → `npm test` → `npm run build` → 組成一個網站（`main` 在根目錄、試用分支在 `/beta/`）→ 用 `actions/upload-pages-artifact` + `actions/deploy-pages` 部署。見 [REDESIGN.md](./REDESIGN.md) 第 8 節。
 - `README.md` 會包含：本機開發、執行測試、建置、以及「如何在自己的 GitHub repo 開啟 Pages 部署」的操作說明，讓一般使用者/其他社群貢獻者可以直接 fork 後上線自己的版本。
 
 ---

@@ -9,7 +9,7 @@ import { usePersistedAppState } from './hooks/usePersistedAppState';
 import { ConfirmModal } from './components/ui/ConfirmModal';
 import { ThemeDecorations } from './components/theme/ThemeDecorations';
 import { ThemePicker } from './components/theme/ThemePicker';
-import { BetaBadge, ClassicLink } from './components/ui/Edition';
+import { BetaBadge, EditionLink } from './components/ui/Edition';
 import { HomeScreen } from './screens/HomeScreen';
 import { CourtsScreen } from './screens/CourtsScreen';
 import { ModeScreen } from './screens/ModeScreen';
@@ -52,7 +52,7 @@ const AppShell: React.FC = () => {
             </span>
           )}
           <ThemePicker />
-          <ClassicLink />
+          <EditionLink />
         </div>
       </header>
 

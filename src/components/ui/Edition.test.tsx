@@ -1,19 +1,24 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { BetaBadge, ClassicLink } from './Edition';
+import { BetaBadge, EditionLink } from './Edition';
 
 describe('edition switching', () => {
-  it('links back to the classic edition when the build says where it is', () => {
-    render(<ClassicLink url="../" />);
-    expect(screen.getByRole('link', { name: '回到舊版' })).toHaveAttribute('href', '../');
+  it('links from the main edition to the one on trial', () => {
+    render(<EditionLink url="./beta/" label="試用新版" />);
+    expect(screen.getByRole('link', { name: '試用新版' })).toHaveAttribute('href', './beta/');
   });
 
-  it('hides the link when there is no classic edition to go back to', () => {
-    const { container } = render(<ClassicLink url="" />);
+  it('links from the trial back to the main edition', () => {
+    render(<EditionLink url="../" label="回到正式版" />);
+    expect(screen.getByRole('link', { name: '回到正式版' })).toHaveAttribute('href', '../');
+  });
+
+  it('hides the link when the build has no other edition to point at', () => {
+    const { container } = render(<EditionLink url="" label="試用新版" />);
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('shows the Beta badge only while on trial', () => {
+  it('shows the Beta badge only on the edition on trial', () => {
     const { rerender } = render(<BetaBadge show />);
     expect(screen.getByText('Beta')).toBeInTheDocument();
     rerender(<BetaBadge show={false} />);

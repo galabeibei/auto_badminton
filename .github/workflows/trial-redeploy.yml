@@ -1,0 +1,21 @@
+name: Redeploy when the trial branch changes
+
+# GitHub Pages only accepts deployments from main, so a push to the branch on
+# trial at /beta/ (TRIAL_BRANCH in deploy.yml) asks the deploy workflow to run
+# on main. That run rebuilds the site root from main and /beta/ from the trial
+# branch. Keep the branch name below in step with TRIAL_BRANCH.
+on:
+  push:
+    branches: [more-variety]
+
+permissions:
+  actions: write
+
+jobs:
+  redeploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run the deploy workflow on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main
